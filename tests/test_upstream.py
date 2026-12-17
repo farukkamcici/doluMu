@@ -106,12 +106,31 @@ class TransitTests(TestCase):
             self.assertFalse(self.registry.connection_unavailable())
             self.assertEqual(self.registry.active_codes(), {"34"})
 
-    def test_failure_signal_expires_even_if_refresh_stalls(self):
+    @patch("src.api.services.iett_registry.time")
+    def test_failure_signal_expires_even_if_refresh_stalls(self, clock):
+        clock.time.return_value = 1000
         self.refresh(requests.ConnectTimeout())
-        self.registry._failed_at -= 700
-        with patch.object(self.registry, "active_codes") as retry:
-            self.assertFalse(self.registry.connection_unavailable())
-            retry.assert_called_once()
+        started, release = Event(), Event()
+        workers = []
+
+        def stall():
+            workers.append(current_thread())
+            started.set()
+            release.wait(5)
+            return {"34"}
+
+        with patch.object(self.registry, "_fetch", side_effect=stall) as probe:
+            try:
+                for elapsed in (0, 29, 30, 86400):
+                    clock.time.return_value = 1631 + elapsed
+                    clock.monotonic.return_value = 631 + elapsed
+                    self.assertEqual(self.registry.connection_unavailable(), elapsed < 30, elapsed)
+                    self.assertTrue(started.wait(2))
+                probe.assert_called_once()
+            finally:
+                release.set()
+                if workers:
+                    workers[0].join(2)
 
 
 class TrafficTests(IsolatedAsyncioTestCase):
