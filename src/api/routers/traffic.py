@@ -14,6 +14,7 @@ _traffic_cache: Optional[dict] = None
 _cache_timestamp: Optional[datetime] = None
 CACHE_TTL_SECONDS = 300  # 5 minutes
 _retry_at = 0.0
+_short_retry = False
 _pending: Optional[asyncio.Task[JSONResponse]] = None
 
 
@@ -71,11 +72,13 @@ async def get_istanbul_traffic():
 
 
 async def _fetch_traffic(now: datetime) -> JSONResponse:
-    global _traffic_cache, _cache_timestamp, _retry_at, _pending
+    global _traffic_cache, _cache_timestamp, _retry_at, _pending, _short_retry
+    # Alternate quick and full handshakes during an outage. A recovered
+    # connection may still take more than two seconds to establish.
+    short = _short_retry
+    _short_retry = False
     try:
-        # After a dropped connection, bound only the next TCP/TLS handshake.
-        # A responding server still gets the full read timeout.
-        timeout = httpx.Timeout(10.0, connect=2.0 if _retry_at else 10.0)
+        timeout = httpx.Timeout(10.0, connect=2.0 if short else 10.0)
         async with httpx.AsyncClient(timeout=timeout) as client:
             response = await client.get(
                 "https://tkmservices.ibb.gov.tr/web/api/TrafficData/v1/TrafficIndex_Sc1_Cont",
@@ -120,6 +123,7 @@ async def _fetch_traffic(now: datetime) -> JSONResponse:
             status_code=200
         )
     except httpx.ConnectTimeout:
+        _short_retry = not short
         _retry_at = monotonic() + 30
         return _failed(now)
     except Exception:

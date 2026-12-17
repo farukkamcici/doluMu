@@ -79,14 +79,15 @@ class IettLineRegistry:
         """Only a connect timeout implicates the shared İETT host.
 
         Reuse the existing background refresh even if nobody searches for lines.
-        Bound the signal in case that refresh itself stalls.
+        A demand-driven retry may start well after the deadline. Keep misses
+        off the host until that single refresh reports its result.
         """
         with self._lock:
             if not self._connect_timeout:
                 return False
         self.active_codes()
         with self._lock:
-            return self._connect_timeout and time.time() - self._failed_at < _RETRY_SECONDS + 30
+            return self._connect_timeout and (self._refreshing or time.time() - self._failed_at < _RETRY_SECONDS)
 
     def active_codes(self) -> Optional[Set[str]]:
         """Codes of lines İETT runs today, or None when unknown (callers must not filter then)."""

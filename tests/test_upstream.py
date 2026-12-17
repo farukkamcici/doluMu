@@ -3,8 +3,10 @@
 import asyncio
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from datetime import datetime, timedelta
+from threading import Event, current_thread
 from unittest import IsolatedAsyncioTestCase, TestCase
 from unittest.mock import patch
 
@@ -72,6 +74,38 @@ class TransitTests(TestCase):
         self.alerts.assert_called_once()
         self.db.store_schedule.assert_called_once()
 
+    def test_late_refresh_holds_back_misses_until_one_probe_recovers(self):
+        self.refresh(requests.ConnectTimeout())
+        self.registry._failed_at -= 631
+        started, release = Event(), Event()
+        workers = []
+
+        def fetch():
+            workers.append(current_thread())
+            started.set()
+            if not release.wait(5):
+                raise AssertionError("refresh not released")
+            return {"34"}
+
+        with patch.object(self.registry, "_fetch", side_effect=fetch) as probe:
+            self.assertTrue(self.registry.connection_unavailable())
+            self.assertTrue(started.wait(2))
+            try:
+                with ThreadPoolExecutor(max_workers=10) as pool:
+                    blocked = list(pool.map(lambda _: self.registry.connection_unavailable(), range(100)))
+                self.assertEqual(sum(blocked), 100)
+                self.assertIsNone(forecast._get_service_hours("34"))
+                status.status_service.get_line_status("34")
+                self.db.fetch_schedule_from_api.assert_not_called()
+                self.db.store_schedule.assert_not_called()
+                self.alerts.assert_not_called()
+            finally:
+                release.set()
+                workers[0].join(2)
+            probe.assert_called_once()
+            self.assertFalse(self.registry.connection_unavailable())
+            self.assertEqual(self.registry.active_codes(), {"34"})
+
     def test_failure_signal_expires_even_if_refresh_stalls(self):
         self.refresh(requests.ConnectTimeout())
         self.registry._failed_at -= 700
@@ -84,7 +118,7 @@ class TrafficTests(IsolatedAsyncioTestCase):
     def setUp(self):
         stack = ExitStack()
         self.addCleanup(stack.close)
-        stack.enter_context(patch.multiple(traffic, _pending=None, _retry_at=0, _traffic_cache=None, _cache_timestamp=None))
+        stack.enter_context(patch.multiple(traffic, _pending=None, _retry_at=0, _short_retry=False, _traffic_cache=None, _cache_timestamp=None))
         self.client = stack.enter_context(patch.object(traffic.httpx, "AsyncClient"))
         self.get = self.client.return_value.__aenter__.return_value.get
 
@@ -108,6 +142,25 @@ class TrafficTests(IsolatedAsyncioTestCase):
         self.assertEqual(self.get.await_count, 2)
         self.assertEqual(traffic._retry_at, 0)
         self.assertEqual(self.client.call_args.kwargs["timeout"].read, 10)
+
+    async def test_slow_recovered_connection_gets_a_full_timeout_again(self):
+        attempts = []
+
+        async def connect(*args, **kwargs):
+            limit = self.client.call_args.kwargs["timeout"].connect
+            attempts.append(limit)
+            if len(attempts) == 1 or limit < 3:
+                raise httpx.ConnectTimeout("test")
+            return httpx.Response(200, json={"TI": 51}, request=httpx.Request("GET", "https://example.org"))
+
+        self.get.side_effect = connect
+        with patch.object(traffic, "monotonic") as clock:
+            for now in (100, 130, 160):
+                clock.return_value = now
+                batch = await asyncio.gather(*(traffic.get_istanbul_traffic() for _ in range(5)))
+                self.assertEqual([json.loads(r.body)["percent"] for r in batch], [51 if now == 160 else None] * 5)
+        self.assertEqual(attempts, [10, 2, 10])
+        self.assertEqual(traffic._retry_at, 0)
 
     async def test_http_and_read_errors_do_not_open_circuit(self):
         self.get.side_effect = [httpx.Response(503, request=httpx.Request("GET", "https://example.org")), httpx.ReadTimeout("test")]
