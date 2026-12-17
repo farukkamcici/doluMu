@@ -38,6 +38,7 @@ class IettLineRegistry:
         self._codes: Optional[Set[str]] = None
         self._fetched_at = 0.0
         self._failed_at = 0.0
+        self._connect_timeout = False
         self._refreshing = False
         self._lock = threading.Lock()
 
@@ -63,14 +64,29 @@ class IettLineRegistry:
             codes = self._fetch()
             with self._lock:
                 self._codes, self._fetched_at = codes, time.time()
+                self._connect_timeout = False
             logger.info("İETT registry refreshed: %d active lines", len(codes))
         except Exception as exc:  # noqa: BLE001 - any failure means "unknown"
             with self._lock:
                 self._failed_at = time.time()
+                self._connect_timeout = isinstance(exc, requests.ConnectTimeout)
             logger.warning("İETT registry unavailable (%s); keeping %s", exc, "previous list" if self._codes else "no filter")
         finally:
             with self._lock:
                 self._refreshing = False
+
+    def connection_unavailable(self) -> bool:
+        """Only a connect timeout implicates the shared İETT host.
+
+        Reuse the existing background refresh even if nobody searches for lines.
+        Bound the signal in case that refresh itself stalls.
+        """
+        with self._lock:
+            if not self._connect_timeout:
+                return False
+        self.active_codes()
+        with self._lock:
+            return self._connect_timeout and time.time() - self._failed_at < _RETRY_SECONDS + 30
 
     def active_codes(self) -> Optional[Set[str]]:
         """Codes of lines İETT runs today, or None when unknown (callers must not filter then)."""
