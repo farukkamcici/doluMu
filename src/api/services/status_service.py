@@ -16,6 +16,7 @@ from datetime import datetime, time, timedelta
 from typing import Dict, Optional, List
 from cachetools import TTLCache
 import xml.etree.ElementTree as ET
+from .iett_registry import iett_registry
 from .schedule_service import schedule_service
 from .metro_service import metro_service
 from zoneinfo import ZoneInfo
@@ -23,7 +24,7 @@ from zoneinfo import ZoneInfo
 logger = logging.getLogger(__name__)
 
 # Cache status for 5 minutes (300 seconds)
-_status_cache = TTLCache(maxsize=500, ttl=300)
+_status_cache: TTLCache[str, List[Dict]] = TTLCache(maxsize=500, ttl=300)
 
 
 class LineStatus:
@@ -249,6 +250,8 @@ class IETTStatusService:
             Dictionary with in_operation (bool) and next_service_time (str or None)
         """
         try:
+            first_service: Optional[time]
+            last_service: Optional[time]
             # Special case: Marmaray - hardcoded service hours (06:00 - 00:00)
             if line_code == 'MARMARAY':
                 now = datetime.now(self.tz).time()
@@ -413,6 +416,9 @@ class IETTStatusService:
         if alerts_cache_key in _status_cache:
             logger.debug(f"Cache hit for alerts: {line_code}")
             alert_objects = _status_cache[alerts_cache_key]
+        elif iett_registry.connection_unavailable():
+            # Do not cache a synthetic empty alert list across recovery.
+            alert_objects = []
         else:
             alert_objects = self._fetch_alerts(line_code)
             _status_cache[alerts_cache_key] = alert_objects

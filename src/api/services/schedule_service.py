@@ -16,6 +16,7 @@ from cachetools import TTLCache
 import xml.etree.ElementTree as ET
 
 from ..db import SessionLocal
+from .iett_registry import iett_registry
 from .bus_schedule_cache import bus_schedule_cache_service
 from ..models import BusScheduleCache
 
@@ -23,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 # In-process micro-cache (DB is the source of truth).
 # Key: line_code_date, Value: canonical schedule payload
-_schedule_cache = TTLCache(maxsize=2000, ttl=300)
+_schedule_cache: TTLCache[str, Dict] = TTLCache(maxsize=2000, ttl=300)
 
 
 class IETTScheduleService:
@@ -255,10 +256,22 @@ class IETTScheduleService:
         finally:
             db.close()
 
-        # Cache miss: fetch from upstream and persist
-        logger.info("Fetching schedule for line %s from IETT API", line_code)
+        # A skipped call must never replace a good DB row or extend a failure
+        # past recovery. Keep the same fallback as a real fetch failure.
         day_type = bus_schedule_cache_service.day_type_for_date(target_date)
+        failed_payload = {
+            "G": [],
+            "D": [],
+            "meta": {},
+            "has_service_today": True,
+            "data_status": "FETCH_FAILED",
+            "day_type": day_type,
+            "valid_for": target_date.isoformat(),
+        }
+        if iett_registry.connection_unavailable():
+            return failed_payload
 
+        logger.info("Fetching schedule for line %s from IETT API", line_code)
         db = SessionLocal()
         try:
             try:
@@ -282,16 +295,6 @@ class IETTScheduleService:
                 
                 # Return payload indicating schedule fetch failed
                 # UI should show forecasts for all hours with "schedule unavailable" note
-                failed_payload = {
-                    "G": [],
-                    "D": [],
-                    "meta": {},
-                    "has_service_today": True,  # Not a service day issue - data fetch issue
-                    "data_status": "FETCH_FAILED",
-                    "day_type": day_type,
-                    "valid_for": target_date.isoformat(),
-                }
-
                 # Persist failure row for observability
                 try:
                     bus_schedule_cache_service.store_schedule(

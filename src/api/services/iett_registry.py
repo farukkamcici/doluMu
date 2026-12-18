@@ -29,6 +29,7 @@ _ENVELOPE = (
 _TTL_SECONDS = 12 * 3600
 # After a failed refresh, wait this long before trying again.
 _RETRY_SECONDS = 10 * 60
+_REFRESH_TIMEOUT_SECONDS = 30
 # Sanity floor: a near-empty answer means İETT had a hiccup, not that lines were cancelled.
 _MIN_LINES = 300
 
@@ -38,7 +39,8 @@ class IettLineRegistry:
         self._codes: Optional[Set[str]] = None
         self._fetched_at = 0.0
         self._failed_at = 0.0
-        self._refreshing = False
+        self._connect_timeout = False
+        self._refresh_started: Optional[float] = None
         self._lock = threading.Lock()
 
     def _fetch(self) -> Set[str]:
@@ -46,7 +48,7 @@ class IettLineRegistry:
             _URL,
             data=_ENVELOPE.encode("utf-8"),
             headers={"Content-Type": "text/xml; charset=utf-8", "SOAPAction": '"http://tempuri.org/GetHat_json"'},
-            timeout=30,
+            timeout=_REFRESH_TIMEOUT_SECONDS,
         )
         res.raise_for_status()
         match = re.search(r"<GetHat_jsonResult>(.*?)</GetHat_jsonResult>", res.text, re.S)
@@ -63,22 +65,39 @@ class IettLineRegistry:
             codes = self._fetch()
             with self._lock:
                 self._codes, self._fetched_at = codes, time.time()
+                self._connect_timeout = False
             logger.info("İETT registry refreshed: %d active lines", len(codes))
         except Exception as exc:  # noqa: BLE001 - any failure means "unknown"
             with self._lock:
                 self._failed_at = time.time()
+                self._connect_timeout = isinstance(exc, requests.ConnectTimeout)
             logger.warning("İETT registry unavailable (%s); keeping %s", exc, "previous list" if self._codes else "no filter")
         finally:
             with self._lock:
-                self._refreshing = False
+                self._refresh_started = None
+
+    def connection_unavailable(self) -> bool:
+        """Only a connect timeout implicates the shared İETT host.
+
+        Reuse the existing background refresh even if nobody searches for lines.
+        A demand-driven retry may start late or stall. Hold misses for at most
+        one request timeout from its start, without launching another refresh.
+        """
+        with self._lock:
+            if not self._connect_timeout:
+                return False
+        self.active_codes()
+        with self._lock:
+            probing = self._refresh_started is not None and time.monotonic() - self._refresh_started < _REFRESH_TIMEOUT_SECONDS
+            return self._connect_timeout and (probing or time.time() - self._failed_at < _RETRY_SECONDS)
 
     def active_codes(self) -> Optional[Set[str]]:
         """Codes of lines İETT runs today, or None when unknown (callers must not filter then)."""
         with self._lock:
             now = time.time()
             stale = self._codes is None or now - self._fetched_at >= _TTL_SECONDS
-            if stale and not self._refreshing and now - self._failed_at >= _RETRY_SECONDS:
-                self._refreshing = True
+            if stale and self._refresh_started is None and now - self._failed_at >= _RETRY_SECONDS:
+                self._refresh_started = time.monotonic()
                 threading.Thread(target=self._refresh, name="iett-registry", daemon=True).start()
             return self._codes
 
