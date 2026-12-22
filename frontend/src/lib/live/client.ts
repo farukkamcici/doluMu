@@ -1,15 +1,14 @@
 'use client';
 import { useQueries, useQuery } from '@tanstack/react-query';
+import type { HourState } from '@/lib/crowd';
 import type {
   BusLineDetail,
   BusLineInfo,
-  BusNotice,
-  BusVehicle,
-  Fleet,
+  BusStop,
+  EquipmentOutage,
   Fare,
   ParkingLot,
   MetroDepartures,
-  MetroNetwork,
   MetroStatus,
 } from './types';
 
@@ -21,20 +20,57 @@ async function get<T>(path: string): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+async function getOrNull<T>(path: string): Promise<T | null> {
+  const res = await fetch(path);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`${res.status} ${path}`);
+  return res.json() as Promise<T>;
+}
+
 // Live data is an enhancement: every hook fails quietly (one retry) and the UI falls back.
 const quiet = { retry: 1, refetchOnWindowFocus: false } as const;
+// These still come from the website's own live server, which İBB does not answer: asking twice only costs time.
+const unlikely = { retry: false, refetchOnWindowFocus: false } as const;
 
-export const useMetroNetwork = () =>
-  useQuery({ queryKey: ['live', 'metro-network'], queryFn: () => get<MetroNetwork>('/api/live/metro/network'), staleTime: 6 * 60 * MINUTE, ...quiet });
+interface AppStatus {
+  disruptions: MetroStatus['disruptions'];
+  outages: EquipmentOutage[];
+  equipment: NonNullable<MetroStatus['equipment']>['totals'];
+  announcements: MetroStatus['announcements'];
+  fetchedAt: string;
+}
 
 export const useMetroStatus = () =>
   useQuery({
     queryKey: ['live', 'metro-status'],
-    queryFn: () => get<MetroStatus>('/api/live/metro/status'),
+    queryFn: async (): Promise<MetroStatus> => {
+      const { disruptions, outages, equipment, announcements, fetchedAt } = await get<AppStatus>('/api/app/status');
+      return { disruptions, announcements, fetchedAt, equipment: equipment.length ? { totals: equipment, outages } : null };
+    },
     staleTime: 2 * MINUTE,
     refetchInterval: 2 * MINUTE,
     ...quiet,
   });
+
+export interface Board {
+  date: string;
+  hour: number;
+  /** Level now, and in the next hour when it differs. */
+  lines: Record<string, { state: HourState; next: HourState | null }>;
+}
+
+/** Every network line's level right now, in one answer. */
+export const useBoard = () =>
+  useQuery({ queryKey: ['live', 'board'], queryFn: () => get<Board>('/api/app/board'), staleTime: 5 * MINUTE, refetchInterval: 5 * MINUTE, ...quiet });
+
+export interface CityContext {
+  weather: { temp: number; code: number } | null;
+  /** City-wide traffic index, percent. */
+  traffic: number | null;
+}
+
+export const useCityContext = () =>
+  useQuery({ queryKey: ['live', 'context'], queryFn: () => get<CityContext>('/api/app/context'), staleTime: 5 * MINUTE, refetchInterval: 5 * MINUTE, ...quiet });
 
 /** Today's departures per direction for Metro İstanbul station ids (one per line at a transfer). */
 export function useMetroDepartures(stationIds: number[]) {
@@ -43,7 +79,7 @@ export function useMetroDepartures(stationIds: number[]) {
       queryKey: ['live', 'metro-departures', id],
       queryFn: () => get<MetroDepartures>(`/api/live/metro/departures/${id}`),
       staleTime: 30 * MINUTE,
-      ...quiet,
+      ...unlikely,
     })),
     combine: (results) => ({
       data: results.flatMap((r) => (r.data ? [r.data] : [])),
@@ -53,67 +89,71 @@ export function useMetroDepartures(stationIds: number[]) {
 }
 
 export const useFares = (enabled = true) =>
-  useQuery({ queryKey: ['live', 'fares'], queryFn: () => get<Fare[]>('/api/live/fares'), staleTime: 24 * 60 * MINUTE, enabled, ...quiet });
+  useQuery({ queryKey: ['live', 'fares'], queryFn: () => get<Fare[]>('/api/live/fares'), staleTime: 24 * 60 * MINUTE, enabled, ...unlikely });
 
 /** Every line İETT currently runs (current names, fare tariff). */
-export const useBusRegistry = () =>
-  useQuery({ queryKey: ['live', 'bus-lines'], queryFn: () => get<BusLineInfo[]>('/api/live/bus/lines'), staleTime: 6 * 60 * MINUTE, ...quiet });
+export const useBusRegistry = (enabled = true) =>
+  useQuery({ queryKey: ['live', 'bus-lines'], queryFn: () => get<BusLineInfo[]>('/api/live/bus/lines'), staleTime: 6 * 60 * MINUTE, enabled, ...unlikely });
 
+interface AppLine {
+  code: string;
+  name: string;
+  retired: boolean;
+  directions: { dir: 'G' | 'D'; towards: string; stops: BusStop[] }[];
+  facts: { lengthKm: number | null; twoFares: boolean };
+}
+
+/** A bus line as İETT runs it today; null when nobody knows the line. */
 export const useBusLine = (code: string | null) =>
   useQuery({
     queryKey: ['live', 'bus-line', code],
-    queryFn: () => get<BusLineDetail>(`/api/live/bus/${encodeURIComponent(code!)}`),
+    queryFn: async (): Promise<BusLineDetail | null> => {
+      const line = await getOrNull<AppLine>(`/api/app/lines/${encodeURIComponent(code!)}`);
+      if (!line) return null;
+      return {
+        info: { code: line.code, name: line.name, tariff: line.facts.twoFares ? '2 BİLETLİ' : null, lengthKm: line.facts.lengthKm },
+        retired: line.retired,
+        directions: Object.fromEntries(line.directions.map((d) => [d.dir, { name: d.towards, stops: d.stops }])),
+      };
+    },
     enabled: !!code,
-    staleTime: 6 * 60 * MINUTE,
+    staleTime: 10 * MINUTE,
     ...quiet,
   });
 
-export const useBusVehicles = (code: string | null, enabled = true) =>
+export interface StopPage {
+  code: string;
+  name: string;
+  district: string;
+  lat: number;
+  lng: number;
+  sheltered: boolean;
+  smart: boolean;
+  accessible: boolean;
+  lines: {
+    code: string;
+    dir: 'G' | 'D';
+    name: string;
+    towards: string;
+    terminus: boolean;
+    /** Null when nothing is coming; `minutes` null when nobody can say. */
+    arrival: { minutes: number | null } | null;
+    level: HourState | null;
+  }[];
+}
+
+/** A stop with its lines, next buses and levels, soonest bus first; null when there is no such stop. */
+export const useStop = (code: string) =>
   useQuery({
-    queryKey: ['live', 'bus-vehicles', code],
-    queryFn: () => get<BusVehicle[]>(`/api/live/bus/${encodeURIComponent(code!)}/vehicles`),
-    enabled: !!code && enabled,
-    staleTime: 30_000,
+    queryKey: ['live', 'stop', code],
+    queryFn: () => getOrNull<StopPage>(`/api/app/stops/${encodeURIComponent(code)}`),
+    staleTime: 25_000,
     refetchInterval: 30_000,
     ...quiet,
   });
 
-/** Vehicles of several lines merged (Metrobüs runs as 34, 34AS, 34BZ… on the same road). */
-export function useBusVehiclesMany(codes: string[]) {
-  return useQueries({
-    queries: codes.map((code) => ({
-      queryKey: ['live', 'bus-vehicles', code],
-      queryFn: () => get<BusVehicle[]>(`/api/live/bus/${encodeURIComponent(code)}/vehicles`),
-      staleTime: 30_000,
-      refetchInterval: 30_000,
-      ...quiet,
-    })),
-    combine: (results) => ({
-      data: results.some((r) => r.data) ? results.flatMap((r) => r.data ?? []) : undefined,
-      dataUpdatedAt: Math.max(0, ...results.map((r) => r.dataUpdatedAt)),
-    }),
-  });
-}
-
-/** Buses crawling below this speed (km/h) are highlighted on the fleet layer. */
-export const SLOW_KMH = 10;
-
-/** Every moving İETT bus (home map layer). */
-export const useFleet = (enabled: boolean) =>
-  useQuery({
-    queryKey: ['live', 'fleet'],
-    queryFn: () => get<Fleet>('/api/live/fleet'),
-    enabled,
-    staleTime: 30_000,
-    refetchInterval: enabled ? 30_000 : false,
-    ...quiet,
-  });
-
 export const useParking = (enabled = true) =>
-  useQuery({ queryKey: ['live', 'parking'], queryFn: () => get<ParkingLot[]>('/api/live/parking'), staleTime: 5 * MINUTE, enabled, ...quiet });
-
-export const useBusNotices = () =>
-  useQuery({ queryKey: ['live', 'bus-notices'], queryFn: () => get<BusNotice[]>('/api/live/bus/notices'), staleTime: 5 * MINUTE, ...quiet });
+  useQuery({ queryKey: ['live', 'parking'], queryFn: () => get<ParkingLot[]>('/api/live/parking'), staleTime: 5 * MINUTE, enabled, ...unlikely });
 
 export interface StopIndexEntry {
   code: string;

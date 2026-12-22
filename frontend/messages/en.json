@@ -61,14 +61,7 @@
     "busHint": "Search above for bus lines.",
     "trafficValue": "{percent}%",
     "traffic": "Traffic",
-    "nearbyStops": "Stops near you",
-    "fleet": {
-      "toggle": "Buses",
-      "moving": "{count} buses moving",
-      "slow": "under {kmh} km/h: {count}",
-      "loading": "Loading buses…",
-      "error": "Bus positions unavailable"
-    }
+    "nearbyStops": "Stops near you"
   },
   "search": {
     "label": "Search lines",

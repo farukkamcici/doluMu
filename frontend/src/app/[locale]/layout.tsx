@@ -11,11 +11,13 @@ import Providers from '@/components/app/Providers';
 import '../globals.css';
 
 // DIN-like grotesque, close to transit wayfinding type; condensed cut for line codes and numbers.
-const sans = Barlow({ variable: '--font-sans', subsets: ['latin', 'latin-ext'], weight: ['400', '500', '600', '700'] });
+// Not preloaded: 14 files (190 KB) went ahead of the page's own code. The browser takes only those the page uses.
+const sans = Barlow({ variable: '--font-sans', subsets: ['latin', 'latin-ext'], weight: ['400', '500', '600', '700'], preload: false });
 const display = Barlow_Semi_Condensed({
   variable: '--font-display',
   subsets: ['latin', 'latin-ext'],
   weight: ['500', '600', '700'],
+  preload: false,
 });
 
 type Params = { params: Promise<{ locale: string }> };

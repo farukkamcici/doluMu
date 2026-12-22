@@ -7,8 +7,7 @@ import { buttonVariants } from '@/components/primitives/Button';
 import { MapPanel } from '@/components/map/MapPanel';
 import { SearchDialog } from '@/components/search/SearchDialog';
 import { StationSheet } from '@/components/station/StationSheet';
-import { NETWORK_CODES, NETWORK_GROUPS, type NetworkStation } from '@/lib/network';
-import { useForecasts } from '@/lib/queries';
+import { NETWORK_GROUPS, type NetworkStation } from '@/lib/network';
 import { cn } from '@/lib/utils';
 import { usePrefs } from '@/store/prefs';
 import { useNow } from '@/hooks/useNow';
@@ -40,9 +39,6 @@ export function HomeScreen() {
   const metroStatus = useMetroStatus();
   const alerts = useMemo(() => disruptedCodes((metroStatus.data?.disruptions ?? []).map((d) => d.line)), [metroStatus.data]);
 
-  // Warm the forecast cache for every board row in one go.
-  useForecasts(NETWORK_CODES, now.date);
-
   // "/" opens search, like most search-first web apps.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -69,7 +65,6 @@ export function HomeScreen() {
     <MapPanel
       className="h-[56vh] min-h-[340px] lg:h-dvh"
       expandable={!desktop}
-      fleetToggle
       lines={network.lines}
       stations={network.stations}
       me={me}

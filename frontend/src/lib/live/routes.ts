@@ -1,6 +1,5 @@
 'use client';
 import { useQuery } from '@tanstack/react-query';
-import type { BusVehicle } from './types';
 
 /** One İETT route variant ("depar"): the main route is depar "0"; others are short or alternative trips. */
 export interface RouteVariant {
@@ -40,13 +39,10 @@ export const useBusRoutes = (code: string | null) =>
 export const mainVariant = (routes: BusRoutes | undefined, dir: 'G' | 'D' | null) =>
   routes?.variants.find((v) => v.dir === dir && v.depar === '0') ?? routes?.variants.find((v) => v.dir === dir) ?? null;
 
-/** Where a variant ends, e.g. "BOSTANCI PERONLAR" for a short trip. */
-export const variantEnd = (v: RouteVariant) => v.name.split(' - ').pop()?.trim() || v.name;
-
 const RAD = Math.PI / 180;
 
 /** Metres from a point to a polyline (equirectangular projection around the point). */
-export function distanceToPath(lat: number, lng: number, parts: [number, number][][]) {
+function distanceToPath(lat: number, lng: number, parts: [number, number][][]) {
   const kx = Math.cos(lat * RAD) * 111_320;
   const ky = 110_574;
   let best = Infinity;
@@ -138,33 +134,4 @@ export function routeThroughStops(
     out.push(chain[i + 1]);
   }
   return { coords: out, variant: best.v, coverage: best.covered / stops.length };
-}
-
-export interface ClassifiedVehicle extends BusVehicle {
-  /** On its route (in service) vs. assigned to the line but elsewhere (to/from depot or start). */
-  inService: boolean;
-  variant: RouteVariant | null;
-}
-
-/** Assigned vehicles further than this from their route are treated as not in service. */
-const OFF_ROUTE_M = 300;
-
-/** Near the line's live stops counts as on route too, since the static geometry can be stale. */
-const NEAR_STOP_M = 350;
-
-export function classifyVehicles(
-  vehicles: BusVehicle[] | undefined,
-  routes: BusRoutes | undefined,
-  liveStops: { lat: number; lng: number }[] = [],
-): ClassifiedVehicle[] {
-  if (!vehicles) return [];
-  const byId = new Map((routes?.variants ?? []).map((v) => [v.id, v]));
-  const nearStop = (lat: number, lng: number) =>
-    liveStops.some((s) => Math.abs(s.lat - lat) < 0.004 && Math.hypot((s.lat - lat) * 110_574, (s.lng - lng) * 84_000) <= NEAR_STOP_M);
-  return vehicles.map((v) => {
-    const variant = (v.route && byId.get(v.route)) || (v.direction ? mainVariant(routes, v.direction) : null);
-    const onVariant = variant ? distanceToPath(v.lat, v.lng, variant.coords) <= OFF_ROUTE_M : false;
-    const inService = onVariant || nearStop(v.lat, v.lng) || (!variant && !liveStops.length);
-    return { ...v, variant, inService };
-  });
 }

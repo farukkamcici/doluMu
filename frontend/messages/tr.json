@@ -61,14 +61,7 @@
     "busHint": "Otobüs hatları için yukarıdan ara.",
     "trafficValue": "%{percent}",
     "traffic": "Trafik",
-    "nearbyStops": "Yakınındaki duraklar",
-    "fleet": {
-      "toggle": "Otobüsler",
-      "moving": "{count} otobüs yolda",
-      "slow": "{kmh} km/s altı: {count}",
-      "loading": "Otobüsler yükleniyor…",
-      "error": "Otobüs konumları alınamadı"
-    }
+    "nearbyStops": "Yakınındaki duraklar"
   },
   "search": {
     "label": "Hat ara",

@@ -72,19 +72,6 @@ export interface CapacityMeta {
   notes: string | null;
 }
 
-export interface TrafficIndex {
-  percent: number;
-  source: string;
-  updatedAt: string;
-}
-
-export interface NowcastHour {
-  temperature_2m: number;
-  weather_code: number;
-  precipitation: number;
-  time: string;
-}
-
 export interface ReportPayload {
   report_type: 'bug' | 'data' | 'feature';
   description: string;
@@ -110,7 +97,8 @@ async function request<T>(path: string, query?: Query, init?: RequestInit): Prom
   }
   const res = await fetch(url, {
     ...init,
-    headers: { 'Content-Type': 'application/json', ...init?.headers },
+    // Only with a body: on a GET this header makes the browser ask for permission first, one more round trip per call.
+    headers: { ...(init?.body ? { 'Content-Type': 'application/json' } : {}), ...init?.headers },
   });
   if (!res.ok) {
     let detail = res.statusText;
@@ -136,8 +124,6 @@ export const api = {
   getSchedule: (code: string) => request<BusSchedule>(`/lines/${seg(code)}/schedule`),
   getBusHistory: (code: string) => request<BusHistory>(`/bus/${seg(code)}/history`),
   getCapacity: (code: string) => request<CapacityMeta>(`/capacity/${seg(code)}`),
-  getTraffic: () => request<TrafficIndex>('/traffic/istanbul'),
-  getNowcast: () => request<Record<string, NowcastHour>>('/nowcast'),
   submitReport: (payload: ReportPayload) =>
     request<unknown>('/reports', undefined, { method: 'POST', body: JSON.stringify(payload) }),
 };
