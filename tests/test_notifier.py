@@ -182,3 +182,66 @@ class NotifierTests(TestCase):
         self.assertEqual(self.run_for(4), [])
         self.feed_up, self.broken = True, ["escalator", "lift"]
         self.assertEqual(self.run_for(6), [ESCALATOR])
+
+    def test_a_bad_answer_changes_nothing_and_stops_nothing_else(self):
+        """Whatever is wrong with one answer, it is not used, and the others are still checked."""
+        at = "2027-01-01T00:00:00.000Z"
+        times = [{"fetchedAt": bad} for bad in (None, "", "x", 5, [], "2027-01-01T00:00:00", "2027-01-01")]
+        rows = [None, {}, "x", 5, [None], ["x"], [{}], [{"line": "M1"}], [{"line": None, "message": "x"}],
+                [{"line": [], "message": "x"}], [{"line": "M1", "message": None}], [{"kind": None}], [{"kind": []}]]
+        for name in ("status", "station"):
+            rows_key = "disruptions" if name == "status" else "outages"  # also the key of the saved state
+            good = {"name": "Taksim", "disruptions": [], "outages": [], "fetchedAt": at}
+            bad_answers = [None, [], "x", 5, {}, {k: v for k, v in good.items() if k != "fetchedAt"},
+                           {k: v for k, v in good.items() if k != rows_key}]
+            bad_answers += [{**good, **bad} for bad in times] + [{**good, rows_key: bad} for bad in rows]
+            if name == "station":
+                bad_answers += [{**good, "name": None}]
+            for bad in bad_answers:
+                with self.subTest(name=name, bad=bad):
+                    self.start_engine()
+                    self.lines, self.broken = ["M2"], ["escalator"]
+                    self.minute = 0
+                    self.run_for(12)
+                    before = self.saved()
+                    self.lines, self.broken = ["M1", "M2"], ["escalator", "lift"]
+                    real = self.app_api
+                    self.notifier._app_api = lambda path: bad if (path == "/status") == (name == "status") else real(path)
+                    self.assertEqual(self.run_for(6), [LIFT] if name == "status" else [M1])
+                    self.assertEqual(self.saved()[rows_key], before[rows_key])
+                    self.start_engine()
+                    self.assertEqual(self.run_for(6), [M1] if name == "status" else [LIFT])
+
+    def test_stations_are_checked_when_the_status_fails(self):
+        self.run_for(12)
+        self.broken = ["lift"]
+
+        def status_down(path):
+            if path == "/status":
+                raise requests.HTTPError("502")
+            return self.app_api(path)
+
+        self.notifier._app_api = status_down
+        self.assertEqual(self.run_for(6), [LIFT])
+
+    def test_a_broken_stored_time_is_no_last_data(self):
+        for bad in (None, "", "x", 5, {}, "2026-12-22T11:00:00"):
+            with self.subTest(bad=bad):
+                self.lines, self.broken = [], []
+                self.minute = 0
+                self.run_for(10)
+                with self.session() as db:
+                    db.get(NotifyState, "data_times").value = {"status": bad, "station:taksim": bad}
+                    db.commit()
+                self.start_engine()
+                self.lines, self.broken = ["M1"], ["lift"]
+                self.assertEqual(self.run_for(2), [])  # both have new data now
+                self.lines, self.broken = ["M1", "M2"], ["escalator", "lift"]
+                self.assertEqual(self.run_for(6), ["M2 hattında aksama", ESCALATOR])
+
+    def test_an_empty_list_is_a_real_answer(self):
+        self.lines, self.broken = ["M1"], ["lift"]
+        self.run_for(12)
+        self.lines, self.broken = [], []
+        self.assertEqual(self.run_for(6), ["M1 normale döndü"])
+        self.assertEqual((self.saved()["disruptions"], self.saved()["outages"]), ({}, {"taksim": []}))

@@ -184,13 +184,25 @@ def _save_state(db: Session, key: str, value: dict) -> None:
         db.add(NotifyState(key=key, value=value))
 
 
-def _is_news(times: dict, key: str, fetched_at: Optional[str], max_gap: timedelta) -> Optional[bool]:
-    """Whether to announce what changed since the last data (True) or only store it (False). None: nothing newer."""
-    if not fetched_at:  # the app API has no outage lists right now
+def _time(value) -> Optional[datetime]:
+    """A received or stored time. None: missing (the app API has no outage lists right now), broken or without a zone."""
+    try:
+        at = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except (AttributeError, TypeError, ValueError):
         return None
-    data_at = datetime.fromisoformat(fetched_at.replace("Z", "+00:00"))
-    last = datetime.fromisoformat(times[key]) if key in times else None
-    if last is not None and data_at <= last:
+    return at if at.tzinfo else None
+
+
+def _usable(answer, name: str, *fields: str) -> bool:
+    """Whether the list is there (it may be empty) and every entry has these texts."""
+    rows = answer.get(name) if isinstance(answer, dict) else None
+    return isinstance(rows, list) and all(isinstance(r, dict) and all(isinstance(r.get(f), str) for f in fields) for r in rows)
+
+
+def _is_news(times: dict, key: str, fetched_at, max_gap: timedelta) -> Optional[bool]:
+    """Whether to announce what changed since the last data (True) or only store it (False). None: nothing newer."""
+    data_at, last = _time(fetched_at), _time(times.get(key))
+    if data_at is None or (last is not None and data_at <= last):
         return None
     times[key] = data_at.isoformat()
     return last is not None and data_at - last <= max_gap
@@ -203,12 +215,13 @@ def check_status() -> int:
             status = _app_api("/status")
         except Exception as exc:  # noqa: BLE001
             logger.warning("status unavailable: %s", exc)
-            return 0
-        current = {d["line"]: d["message"] for d in status.get("disruptions", [])}
+            status = None  # the stations are still checked
+        usable = _usable(status, "disruptions", "line", "message")
+        current = {d["line"]: d["message"] for d in status["disruptions"]} if usable else {}
         previous = _state(db, "disruptions") or {}
         times = dict(_state(db, "data_times") or {})  # a copy: SQLAlchemy does not notice a change inside the value
         messages: List[Tuple[Device, str, str, str]] = []
-        news = _is_news(times, "status", status.get("fetchedAt"), STATUS_GAP)
+        news = _is_news(times, "status", status.get("fetchedAt"), STATUS_GAP) if usable else None
         if news:
             for line, message in current.items():
                 if line not in previous:
@@ -229,10 +242,12 @@ def check_status() -> int:
                 st = _app_api(f"/stations/{station_id}")
             except Exception:  # noqa: BLE001
                 continue
+            if not _usable(st, "outages", "kind") or not isinstance(st.get("name"), str):
+                continue
             news = _is_news(times, f"station:{station_id}", st.get("fetchedAt"), STATION_GAP)
             if news is None:
                 continue
-            kinds = sorted(o["kind"] for o in st.get("outages", []))
+            kinds = sorted(o["kind"] for o in st["outages"])
             if news:
                 for kind in set(kinds) - set(seen.get(station_id, [])):
                     messages += _for_subscribers(
