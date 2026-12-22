@@ -69,12 +69,17 @@ async function worker() {
 await Promise.all(Array.from({ length: 8 }, worker));
 
 // Stop facilities (GetDurak_json, all stops in one call): bit 1 sheltered, 2 smart display,
-// 4 wheelchair accessible. A stop without a complete record in the answer keeps the bits it had.
+// 4 wheelchair accessible. A stop keeps the bits it had unless all three fields have a value we know.
+const FACILITIES = {
+  FIZIKI: new Map([['AÇIK', 0], ['KAPALI', 1], ['FULL KAPALI', 1]]),
+  AKILLI: new Map([['YOK', 0], ['VAR', 2]]),
+  ENGELLIKULLANIM: new Map([['Uygun Degil', 0], ['Uygun', 4]]),
+};
 const flags = new Map(JSON.parse(readFileSync(OUT, 'utf8')).stops.map((s) => [s[0], s[6]]));
 try {
   for (const d of JSON.parse(await soap('UlasimAnaVeri/HatDurakGuzergah.asmx', 'GetDurak_json', { DurakKodu: '' }))) {
-    if ([d.FIZIKI, d.AKILLI, d.ENGELLIKULLANIM].some((v) => typeof v !== 'string')) continue;
-    flags.set(String(d.SDURAKKODU), (/KAPALI/i.test(d.FIZIKI) ? 1 : 0) | (d.AKILLI === 'VAR' ? 2 : 0) | (/^Uygun$/i.test(d.ENGELLIKULLANIM) ? 4 : 0));
+    const bits = Object.entries(FACILITIES).map(([field, values]) => values.get(d[field]));
+    if (!bits.includes(undefined)) flags.set(String(d.SDURAKKODU), bits[0] | bits[1] | bits[2]);
   }
 } catch (e) {
   console.warn(`stop facilities unavailable: ${e.message}`);

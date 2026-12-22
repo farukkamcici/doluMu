@@ -16,6 +16,7 @@ The issue comes last, from this process with the PC's gh login.
 """
 import fcntl
 import glob
+import hashlib
 import json
 import os
 import re
@@ -34,8 +35,7 @@ PUSH = f"git@github.com:{SLUG}.git"
 KEY = os.path.expanduser("~/.config/dolumu-push/id_ed25519")  # a deploy key: it can write to this repo only
 HOST_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"  # api.github.com/meta
 SSH = f"ssh -F none -i /key -o IdentitiesOnly=yes -o BatchMode=yes -o HostKeyAlgorithms=ssh-ed25519 -o KnownHostsCommand='/usr/bin/echo github.com {HOST_KEY}'"
-DEPLOY = ".github/workflows/deploy-api.yml"
-# GitHub starts no workflow for a push whose last commit message has one of these.
+# A commit message with one of these starts no deploy.
 SKIPPED = re.compile(r"\[(skip ci|ci skip|no ci|skip actions|actions skip)\]|^skip-checks: ?true$", re.M | re.I)
 DATA = "frontend/public/data"
 ISSUE = "Monthly data refresh: not complete"
@@ -272,29 +272,33 @@ def clone(repo: str) -> None:
 
 
 def waiting(repo: str) -> list[str]:
-    """Commits on main that a push would ship too: held back with a skip mark, and nothing after them shipped them.
+    """Commits on main with a skip mark that no later `released:` commit covers: a push would ship them too (README.md).
 
-    First parents only: what a merge brought in was never pushed to main on its own. A push without a mark ships the
-    website; the API only if it touches one of the paths in the workflow.
+    First parents only: what a merge brought in was never on main on its own.
     """
-    with open(os.path.join(repo, DEPLOY), encoding="utf-8") as file:
-        api = re.findall(r"^ +- '(.+)'$", file.read(), re.M)
-    if not api:
-        raise Failed("no paths in the deploy workflow")
     ours = [f"{DATA}/{name}" + "/*" * (name == "bus_routes") for _, name, _ in SOURCES.values()]
     history = git(repo, "log", "--first-parent", "--diff-merges=first-parent", "--no-renames", "--name-only", "--format=%x00%H%x00%B%x00")
-    held, website = [], False
+    held = []
     for sha, message, names in zip(*[iter(history.split("\0")[1:])] * 3):
-        files = [name for name in names.split("\n") if name and not any(fnmatchcase(name, path) for path in ours)]
-        ships_api = any(fnmatchcase(name, path) for name in names.split("\n") for path in api)
-        if SKIPPED.search(message):
-            if files and (not website or any(fnmatchcase(name, path) for name in files for path in api)):
-                held.append(sha)
-        elif ships_api:
+        others = [name for name in names.split("\n") if name and not any(fnmatchcase(name, path) for path in ours)]
+        if others and SKIPPED.search(message):
+            held.append(sha)
+        if message.startswith("released:"):
             break
-        else:
-            website = True
     return held
+
+
+def hashes(source: str, old: str, good: str) -> list[str]:
+    """Of the source's file or folder on main, and of the checked one. Empty if anything is missing."""
+    found = []
+    try:
+        for path in (os.path.join(folder, SOURCES[source][1]) for folder in (old, good)):
+            files = [os.path.join(path, name) for name in sorted(os.listdir(path))] if os.path.isdir(path) else [path]
+            parts = [(os.path.basename(file), hashlib.sha256(read_file(file, 20 * MB)).hexdigest()) for file in files]
+            found.append(hashlib.sha256(json.dumps(parts).encode()).hexdigest())
+    except (Failed, OSError):
+        return []
+    return found
 
 
 def put(source: str, origin: str, target: str) -> None:
@@ -335,27 +339,29 @@ def gh(*args: str) -> str:
     return done.stdout
 
 
-def keep_issue(number: int | None, failing: dict[str, tuple[bool, str]], held: list[str], today: str) -> int | None:
-    """One issue while something is not refreshed. The repo is public: only our words, source names, dates and commits."""
+def keep_issue(failing: dict[str, tuple[bool, str]], held: list[str], today: str) -> None:
+    """One issue while something is not refreshed. The repo is public: only our words, source names, dates and commits.
+
+    It is found by its title, so a run that is killed right after opening it leaves nothing behind.
+    """
+    found = json.loads(gh("issue", "list", "--state", "open", "--author", "@me", "--search", f'in:title "{ISSUE}"', "--json", "number,title"))
+    numbers = [str(issue["number"]) for issue in found if issue["title"] == ISSUE]
     if not failing and not held:
-        if number:
-            gh("issue", "close", str(number), "--comment", f"Complete on {today}.")
-        return None
+        for number in numbers:
+            gh("issue", "close", number, "--comment", f"Complete on {today}.")
+        return
     if not all(re.fullmatch(r"[0-9a-f]{40}", sha) for sha in held):
         raise Failed("unexpected commit name")
     body = ["The monthly refresh on the PC (`refresh/README.md`) is not complete. The app keeps the old data.", ""]
     for source, (retry, since) in failing.items():
         body.append(f"- **{source}**: {'could not be fetched' if retry else 'refused by the check'} (since {since})")
     if held:
-        body += ["- Checked data waits, because a push would also ship these commits on `main`:", *(f"  - {sha}" for sha in held)]
+        body += ["- Checked data waits, because no `released:` commit on `main` covers these yet:", *(f"  - {sha}" for sha in held)]
     body += ["", f"Last try: {today}. The details are in the journal on the PC. The job updates this issue and closes it."]
-    if not number:  # the number is in the state file, unless the run was killed right after it opened the issue
-        found = json.loads(gh("issue", "list", "--state", "open", "--author", "@me", "--search", f'in:title "{ISSUE}"', "--json", "number,title"))
-        number = next((issue["number"] for issue in found if issue["title"] == ISSUE), None)
-    if number:
-        gh("issue", "edit", str(number), "--body", "\n".join(body))
-        return number
-    return int(gh("issue", "create", "--title", ISSUE, "--body", "\n".join(body)).strip().rsplit("/", 1)[-1])
+    if numbers:
+        gh("issue", "edit", numbers[0], "--body", "\n".join(body))
+    else:
+        gh("issue", "create", "--title", ISSUE, "--body", "\n".join(body))
 
 
 # --- the run -------------------------------------------------------------------------------------------------------------
@@ -470,12 +476,20 @@ def log(name: str, what: str) -> None:
 
 def read_state(path: str) -> dict:
     """done: the last month that is complete. results: of `month`, per source. since: first day of a failure."""
-    state = {"done": "", "month": "", "results": {}, "since": {}, "issue": None}
+    shape = {"ok": bool, "retry": bool, "changed": bool, "text": str, "hashes": list}
     try:
         with open(path, encoding="utf-8") as file:
-            return state | json.load(file)
-    except (OSError, ValueError, TypeError):
-        return state
+            state = json.load(file)
+        if (
+            {key: type(value) for key, value in state.items()} == {"done": str, "month": str, "results": dict, "since": dict}
+            and {*state["results"], *state["since"]} <= set(SOURCES)
+            and all({key: type(value) for key, value in result.items()} == shape for result in state["results"].values())
+            and all(re.fullmatch(r"\d{4}-\d\d-\d\d", day) for day in state["since"].values())
+        ):
+            return state
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    return {"done": "", "month": "", "results": {}, "since": {}}
 
 
 def write_state(path: str, state: dict) -> None:
@@ -514,22 +528,22 @@ def run(directory: str, dry: bool) -> None:
     old = os.path.join(repo, DATA)
     shutil.copytree(old, new, symlinks=True)
 
-    kept = [source for source in SOURCES if results.get(source, {}).get("changed")]
+    # Kept data counts only while it and the file on main are still the ones that were compared.
+    kept = [s for s in SOURCES if s in results and results[s]["changed"] and results[s]["hashes"] == hashes(s, old, good) != []]
     nothing_yet = not any(result["ok"] for result in results.values())
-    todo = [source for source in SOURCES if nothing_yet or source not in results or results[source].get("retry")]
+    todo = [s for s in SOURCES if nothing_yet or s not in results or results[s]["retry"] or results[s]["changed"] and s not in kept]
     for source in kept:
         put(source, good, new)
-        del results[source]
-    save()  # if this run is killed, the kept files are fetched again
     shutil.rmtree(good, ignore_errors=True)
     os.mkdir(good)
     for source in todo:
         started = time.monotonic()
         why = fetch(source, new, os.path.join(logs, SOURCES[source][0] + ".log"))
-        results[source] = {"ok": why is None, "retry": why is not None, "text": why or ""}
+        results[source] = {"ok": why is None, "retry": why is not None, "changed": False, "text": why or "", "hashes": []}
         log(source, f"{why or 'fetched'} ({time.monotonic() - started:.0f} s)")
     ready = [source for source in SOURCES if source in kept or source in todo and results[source]["ok"]]
-    results |= step("check", ready, {"/old": old, "/new": new}, {"/good": good})
+    for source, result in step("check", ready, {"/old": old, "/new": new}, {"/good": good}).items():
+        results[source] = {"retry": False, "changed": False, "hashes": hashes(source, old, good), **result}
     for source in SOURCES:
         result = results[source]
         if result["ok"]:
@@ -539,12 +553,12 @@ def run(directory: str, dry: bool) -> None:
         log(source, f"{('changed' if result['changed'] else 'unchanged') if result['ok'] else 'keeps its old file'}: {result['text']}")
     save()
 
-    changed = {} if dry else {source: results[source]["text"] for source in SOURCES if results[source].get("changed")}
+    changed = {} if dry else {source: results[source]["text"] for source in SOURCES if results[source]["changed"]}
     held = []
     if changed or dry:
         made = step("commit", changed, {"/good": good}, {"/repo": repo})
         held = made["waiting"]
-        log("commit", f"waits for the release of {' '.join(held)}" if held else "main holds nothing back")
+        log("commit", f"waits for a released: commit after {' '.join(held)}" if held else "main holds nothing back")
     if dry:
         log("dry run", f"nothing committed or pushed; the files are in {work}")
         return
@@ -555,9 +569,8 @@ def run(directory: str, dry: bool) -> None:
             results[source]["changed"] = False
         save()
 
-    failing = {source: (bool(results[source].get("retry")), since[source]) for source in SOURCES if not results[source]["ok"]}
-    state["issue"] = keep_issue(state["issue"], failing, held, today)
-    save()
+    failing = {source: (results[source]["retry"], since[source]) for source in SOURCES if not results[source]["ok"]}
+    keep_issue(failing, held, today)
     if not held and len(failing) < len(SOURCES) and not any(retry for retry, _ in failing.values()):
         state["done"] = today[:7]
         save()

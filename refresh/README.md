@@ -37,9 +37,17 @@ It ships. Vercel publishes the website, and GitHub's `Deploy API` rebuilds and r
 `frontend/public/data/**`. **Both ship all of `main`**, also earlier commits that were held back with `[skip ci]`.
 (The old workflow never restarted the API: pushes with GitHub's own workflow token start no workflows.)
 
-So the job does not push while `main` holds such a commit. It reads that from git (`waiting` in `refresh.py`): a commit with a skip mark
-waits until a later one without a mark ships it; for the API that one must touch a path in `deploy-api.yml`. Git does not show a deploy
-that was started by hand, nor which commits were pushed together: after a release by hand, push a commit that starts the deploy.
+Git does not show what a push shipped, so the job does not guess. A commit on `main` with a skip mark that touches anything
+besides the refresh's own data holds the job back until a later commit whose subject starts with `released:`. Nothing else clears it.
+
+Whoever releases `main` writes that commit, after checking that the server runs `main`'s head. It only records the fact and,
+empty and with the mark, starts no deploy:
+
+```bash
+git commit --allow-empty -m "released: the server runs $(git rev-parse --short HEAD) [skip ci]"
+```
+
+A forgotten one only delays the data, and the issue names the commits.
 
 The job pushes straight to `main`, as the workflow did. Nobody reviews 800 data files a month, and an unmerged PR would leave the data old.
 
@@ -50,11 +58,12 @@ The job pushes straight to `main`, as the workflow did. Nobody reviews 800 data 
 | A source cannot be fetched | Its old file stays, the others are committed. The next day tries that source again. |
 | A source is refused by the check | Its old file stays. It is tried again next month, or the next day if no source worked at all. |
 | Either of them | One issue, *Monthly data refresh: not complete*, says since when. It is updated and closes itself. |
-| `main` holds unreleased commits | Nothing is pushed and the issue names them. The checked data stays in `work/good` for the next day. |
+| `main` holds commits without a `released:` | Nothing is pushed and the issue names them. The checked data stays in `work/good` for the next day. |
+| Kept data or its file on `main` changed | Their hashes no longer fit: that source is fetched again. |
 | No network, GitHub down | Nothing is published; it tries again the next day. |
 | Killed halfway, PC off | The next run fetches again what was not pushed. The month counts as done only after the push and the issue. |
 | Two runs at once | The second one stops at the lock. |
-| `main` moved meanwhile | GitHub refuses the push, it is never forced. The next day checks the same data against the new `main`. |
+| `main` moved meanwhile | GitHub refuses the push, it is never forced. The next day tries again with the new `main`. |
 
 So the timer ticks daily from the 3rd, and `refresh.py` stops at once when the month is done. A plain monthly timer would count a killed run as done.
 
@@ -85,7 +94,7 @@ key (`gh repo deploy-key list`). Bad data: revert the commit.
 
 ## Watching it
 
-`~/.local/state/dolumu-refresh/state.json` names the last month done, the first day of each failure and the issue. The unit is failed only
+`~/.local/state/dolumu-refresh/state.json` names the last month done and the first day of each failure; an invalid one counts as none. The unit is failed only
 when GitHub could not be reached or refused: `journalctl --user -u dolumu-refresh.service`. To run it again in the same month, delete
 `state.json` and start the service.
 

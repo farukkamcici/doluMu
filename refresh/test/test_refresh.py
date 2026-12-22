@@ -198,8 +198,6 @@ class Publish(Folder):
         self.sh("init", "-q", "--bare", "-b", "main", self.path("remote"))
         self.sh("clone", "-q", self.path("remote"), self.path("other"))
         shutil.copytree(SAMPLE, self.path("other", refresh.DATA))
-        os.makedirs(self.path("other", ".github/workflows"))
-        shutil.copy(os.path.join(HERE, "../..", refresh.DEPLOY), self.path("other", refresh.DEPLOY))
         self.first = self.commit("first", "src/api.py")
         for name in ("REMOTE", "PUSH"):
             patch = mock.patch.object(refresh, name, "file://" + self.path("remote"))
@@ -263,7 +261,7 @@ class Publish(Folder):
             made = self.make()
             self.assertEqual(made, {"waiting": [held], "commit": None}, mark)
             self.assertEqual(self.sh("-C", self.path("repo"), "rev-parse", "HEAD"), held)
-            self.commit("release", "src/api.py")
+            self.commit("released: checked")
             self.assertEqual(self.waiting(), [])
 
     def test_a_merge_counts_with_its_own_message(self):
@@ -278,16 +276,32 @@ class Publish(Folder):
         self.other("push", "-q", "origin", "HEAD:main")
         self.assertEqual(self.waiting(), [self.other("rev-parse", "HEAD"), held])
 
-    def test_a_website_commit_does_not_release_the_api(self):
-        api = self.commit("api [skip ci]", "src/api.py")
-        self.commit("page [skip ci]", "frontend/src/page.tsx")
-        self.assertEqual(len(self.waiting()), 2)
-        self.commit("website", "frontend/src/page.tsx")
-        self.assertEqual(self.waiting(), [api])
+    def test_only_a_released_commit_clears_a_hold(self):
+        held = self.commit("held [skip ci]", "src/api.py")
+        for subject in ("api", "Released: x", "release: x", " released : x", "docs\n\nreleased: x", 'Revert "released: x"'):
+            self.commit(subject, "src/api.py", "README.md")
+            self.assertEqual(self.waiting(), [held], subject)
+        self.commit("released: checked [skip ci]")
+        self.assertEqual(self.waiting(), [])
+        later = self.commit("later [skip ci]", "README.md")
+        self.assertEqual(self.waiting(), [later])
+
+    def test_commits_pushed_together(self):
+        """Git cannot tell what one push shipped, so neither order clears or adds anything."""
+        held = self.commit("api [skip ci]", "src/api.py")
+        self.commit("api without a mark", "src/api.py")
+        self.commit("data [skip ci]", f"{refresh.DATA}/bus_stops.json")
+        self.assertEqual(self.waiting(), [held])
+        self.commit("released: checked")
+        self.assertEqual(self.waiting(), [])
+
+    def test_a_release_with_held_code_covers_only_what_is_before_it(self):
+        self.commit("held [skip ci]", "src/api.py")
+        both = self.commit("released: and more [skip ci]", "src/api.py")
+        self.assertEqual(self.waiting(), [both])
 
     def test_held_refresh_data_does_not_wait(self):
         self.commit("data [skip ci]", f"{refresh.DATA}/rail_ridership.json", f"{refresh.DATA}/bus_routes/1.json")
-        self.assertEqual(self.waiting(), [])
         self.assertEqual(self.waiting(), [])
         other_data = self.commit("other data [skip ci]", f"{refresh.DATA}/marmaray_stations.json")
         self.assertEqual(self.waiting(), [other_data])
@@ -296,39 +310,33 @@ class Publish(Folder):
 class Issue(unittest.TestCase):
     SHA = "a" * 40
 
-    def calls(self, number, failing, waits=(), found=()):
+    def calls(self, failing, waits=(), found=()):
         made = []
 
         def gh(*args):
             made.append(args)
-            return json.dumps(list(found)) if args[1] == "list" else "https://github.com/x/y/issues/7\n"
+            return json.dumps([{"number": number, "title": title} for number, title in found])
 
         with mock.patch.object(refresh, "gh", gh):
-            return refresh.keep_issue(number, failing, list(waits), "2027-01-03"), made
+            refresh.keep_issue(failing, list(waits), "2027-01-03")
+        self.assertEqual(made[0][:2], ("issue", "list"))
+        return made[1:]
 
     def test_opened_updated_closed(self):
         failing = {"Bus stops": (True, "2026-11-03"), "Metro topology": (False, "2027-01-03")}
-        number, (_, created) = self.calls(None, failing)
-        self.assertEqual((number, created[:2]), (7, ("issue", "create")))
+        (created,) = self.calls(failing, found=[(5, "other")])
+        self.assertEqual(created[:4], ("issue", "create", "--title", refresh.ISSUE))
         self.assertIn("**Bus stops**: could not be fetched (since 2026-11-03)", created[-1])
         self.assertIn("**Metro topology**: refused by the check (since 2027-01-03)", created[-1])
-        number, made = self.calls(7, failing)
-        self.assertEqual((number, [c[:3] for c in made]), (7, [("issue", "edit", "7")]))
-        number, made = self.calls(7, {})
-        self.assertEqual((number, [c[:3] for c in made]), (None, [("issue", "close", "7")]))
-        self.assertEqual(self.calls(None, {}), (None, []))
+        ours = [(5, "other"), (9, refresh.ISSUE)]
+        self.assertEqual([c[:3] for c in self.calls(failing, found=ours)], [("issue", "edit", "9")])
+        self.assertEqual([c[:3] for c in self.calls({}, found=ours)], [("issue", "close", "9")])
+        self.assertEqual(self.calls({}), [])
 
     def test_waiting_commits_are_named(self):
-        _, made = self.calls(7, {}, [self.SHA])
-        self.assertIn(self.SHA, made[0][-1])
+        self.assertIn(self.SHA, self.calls({}, [self.SHA])[0][-1])
         with self.assertRaises(refresh.Failed):
-            self.calls(7, {}, ["@someone"])
-
-    def test_a_lost_number_is_found_again(self):
-        """Killed between opening the issue and saving its number, or the state file is gone."""
-        number, made = self.calls(None, {"Bus stops": (True, "2026-11-03")}, found=[{"number": 5, "title": "other"}, {"number": 9, "title": refresh.ISSUE}])
-        self.assertEqual((number, [c[:3] for c in made][1:]), (9, [("issue", "edit", "9")]))
-        self.assertIn("--search", made[0])
+            self.calls({}, ["@someone"])
 
 
 class Run(Folder):
@@ -337,16 +345,21 @@ class Run(Folder):
         self.steps, self.fetched, self.issues = [], [], []
         self.broken, self.failing, self.refused, self.changed, self.waits = None, {}, set(), set(), []
         self.today = "2027-01-03"
+        shutil.copytree(SAMPLE, self.path("main"))
 
         def step(name, argument, read, write, *_):
             self.steps.append((name, argument))
             if name == self.broken:
                 raise refresh.Failed(f"{name} failed")
             if name == "clone":
-                shutil.copytree(SAMPLE, os.path.join(write["/repo"], refresh.DATA))
+                shutil.copytree(self.path("main"), os.path.join(write["/repo"], refresh.DATA))
             if name == "check":
                 for source in self.changed & set(argument):
-                    save(os.path.join(write["/good"], refresh.SOURCES[source][1]), source)
+                    good = os.path.join(write["/good"], refresh.SOURCES[source][1])
+                    if source == "Bus route geometry":
+                        shutil.copytree(os.path.join(read["/new"], "bus_routes"), good)
+                    else:
+                        save(good, source)
                 return {s: {"ok": s not in self.refused, "changed": s in self.changed, "text": ""} for s in argument}
             if name == "commit":
                 return {"waiting": self.waits, "commit": None if self.waits else "a" * 40}
@@ -356,9 +369,8 @@ class Run(Folder):
             self.fetched.append(source)
             return self.failing.get(source)
 
-        def keep_issue(number, failing, waits, today):
-            self.issues.append((number, failing, waits))
-            return 7 if failing or waits else None
+        def keep_issue(failing, waits, today):
+            self.issues.append((failing, waits))
 
         key = self.path("key")
         save(key, "")
@@ -400,14 +412,14 @@ class Run(Folder):
     def test_all_failed_is_not_done(self):
         self.failing = {source: "timeout" for source in refresh.SOURCES}
         self.go()
-        self.assertEqual((self.state()["done"], self.state()["issue"]), ("", 7))
+        self.assertEqual(self.state()["done"], "")
         self.today = "2027-01-04"
         self.go()
         self.assertEqual(self.fetched, list(refresh.SOURCES))
-        self.assertEqual(self.issues, [(7, {source: (True, "2027-01-03") for source in refresh.SOURCES}, [])])
+        self.assertEqual(self.issues, [({source: (True, "2027-01-03") for source in refresh.SOURCES}, [])])
         self.failing = {}
         self.go()
-        self.assertEqual((self.state()["done"], self.state()["issue"], self.state()["since"]), ("2027-01", None, {}))
+        self.assertEqual((self.state()["done"], self.state()["since"]), ("2027-01", {}))
 
     def test_all_refused_is_not_done(self):
         self.refused = set(refresh.SOURCES)
@@ -423,7 +435,7 @@ class Run(Folder):
         self.failing = {}
         self.assertEqual(self.go(), (0, ["clone", "check"]))
         self.assertEqual(self.fetched, ["Bus stops"])
-        self.assertEqual(self.issues, [(7, {"Metro topology": (False, "2027-01-03")}, [])])
+        self.assertEqual(self.issues, [({"Metro topology": (False, "2027-01-03")}, [])])
         self.assertEqual(self.state()["done"], "2027-01")
 
     def test_down_for_months(self):
@@ -432,15 +444,61 @@ class Run(Folder):
         self.today = "2027-02-03"
         self.go()
         self.assertEqual(self.fetched, list(refresh.SOURCES))
-        self.assertEqual(self.issues, [(7, {"Bus stops": (True, "2027-01-03")}, [])])
+        self.assertEqual(self.issues, [({"Bus stops": (True, "2027-01-03")}, [])])
 
     def test_checked_data_waits_for_a_release(self):
         self.changed, self.waits = {"Bus stops"}, ["b" * 40]
         self.assertEqual(self.go(), (0, ["clone", "check", "commit"]))
-        self.assertEqual((self.issues, self.state()["done"]), ([(None, {}, self.waits)], ""))
+        self.assertEqual((self.issues, self.state()["done"]), ([({}, self.waits)], ""))
         self.waits = []
         self.assertEqual(self.go(), (0, ["clone", "check", "commit", "push"]))
         self.assertEqual((self.fetched, self.steps[1][1], self.state()["done"]), ([], ["Bus stops"], "2027-01"))
+
+    def test_kept_data_that_no_longer_fits_is_fetched_again(self):
+        def correct_main():
+            with open(self.path("main", "bus_stops.json"), "a", encoding="utf-8") as file:
+                file.write(" ")
+
+        def one_more_route_on_main():
+            save(self.path("main", "bus_routes", "NEW.json"), "")
+
+        def lose_a_kept_route():
+            kept = self.path("work", "good", "bus_routes")
+            os.remove(os.path.join(kept, os.listdir(kept)[0]))
+
+        for source, spoil in (
+            ("Bus stops", correct_main),
+            ("Bus stops", lambda: save(self.path("work", "good", "bus_stops.json"), "other")),
+            ("Bus stops", lambda: os.remove(self.path("work", "good", "bus_stops.json"))),
+            ("Bus route geometry", one_more_route_on_main),
+            ("Bus route geometry", lose_a_kept_route),
+            ("Bus route geometry", lambda: shutil.rmtree(self.path("work", "good"))),
+        ):
+            with self.subTest(source=source, spoil=spoil):
+                self.changed, self.waits = {"Bus stops", "Bus route geometry"}, ["b" * 40]
+                self.go()
+                self.assertEqual(self.go()[0], 0)
+                self.assertEqual(self.fetched, [])
+                spoil()
+                self.waits = []
+                self.assertEqual(self.go(), (0, ["clone", "check", "commit", "push"]))
+                self.assertIn(source, self.fetched)
+                os.remove(self.path("state.json"))
+
+    def test_an_invalid_state_file_is_no_state(self):
+        self.failing, self.changed, self.waits = {"Metro topology": "timeout"}, {"Bus stops"}, ["b" * 40]
+        self.go()
+        good = self.state()
+        self.assertEqual(good["month"], "2027-01")
+        stops = good["results"]["Bus stops"]
+        for bad in (
+            [], {}, {**good, "extra": 1}, {**good, "done": None}, {**good, "since": []}, {**good, "since": {"Metro topology": "@someone"}},
+            {**good, "results": {"other": stops}}, {**good, "results": {"Bus stops": 1}}, {**good, "results": {"Bus stops": {**stops, "ok": "yes"}}},
+        ):  # fmt: skip
+            save(self.path("state.json"), bad)
+            self.assertEqual(self.state(), refresh.read_state(""), bad)
+            self.assertEqual(self.go()[0], 0)
+            self.assertEqual(self.fetched, list(refresh.SOURCES))
 
     def test_a_refused_push_keeps_the_checked_data(self):
         self.changed, self.broken = {"Bus stops"}, "push"

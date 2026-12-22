@@ -52,8 +52,10 @@ const [first, second] = codes;
 
 for (const [name, facilities, expected] of [
   ['an outage of the facilities keeps every flag', '', [5, 2]],
-  ['a stop missing from the facilities keeps its flags', [{ SDURAKKODU: first, FIZIKI: 'ACIK', AKILLI: 'VAR', ENGELLIKULLANIM: 'Uygun' }], [6, 2]],
-  ['a record without its fields keeps the flags', [{ SDURAKKODU: first }, { SDURAKKODU: second, FIZIKI: 'ACIK', AKILLI: 'YOK', ENGELLIKULLANIM: 'Uygun' }], [5, 4]],
+  ['a stop missing from the facilities keeps its flags', [{ SDURAKKODU: first, FIZIKI: 'AÇIK', AKILLI: 'VAR', ENGELLIKULLANIM: 'Uygun' }], [6, 2]],
+  ['a record without its fields keeps the flags', [{ SDURAKKODU: first }, { SDURAKKODU: second, FIZIKI: 'AÇIK', AKILLI: 'YOK', ENGELLIKULLANIM: 'Uygun' }], [5, 4]],
+  ['one empty or unknown value keeps the flags', [{ SDURAKKODU: first, FIZIKI: '', AKILLI: '', ENGELLIKULLANIM: '' }, { SDURAKKODU: second, FIZIKI: 'KAPALI', AKILLI: 'VAR', ENGELLIKULLANIM: 'BILINMIYOR' }], [5, 2]],
+  ['the known values', [{ SDURAKKODU: first, FIZIKI: 'AÇIK', AKILLI: 'YOK', ENGELLIKULLANIM: 'Uygun Degil' }, { SDURAKKODU: second, FIZIKI: 'FULL KAPALI', AKILLI: 'VAR', ENGELLIKULLANIM: 'Uygun' }], [0, 7]],
 ])
   test(`stops: ${name}`, async (t) => {
     const old = { stops: [[first, 'S', 41, 29, '', '1:G', 5], [second, 'S', 41, 29, '', '1:G', 2]] };
