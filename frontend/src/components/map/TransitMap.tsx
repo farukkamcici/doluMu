@@ -4,7 +4,6 @@ import maplibregl, { type GeoJSONSource, type LngLatBoundsLike, type Map as MLMa
 import 'maplibre-gl/dist/maplibre-gl.css';
 import { useLocale } from 'next-intl';
 import type { NetworkLine, NetworkStation } from '@/lib/network';
-import { SLOW_KMH } from '@/lib/live/client';
 import { cn } from '@/lib/utils';
 
 // OpenFreeMap vector basemap (free, no API key). One base style, recoloured from CSS variables
@@ -12,13 +11,6 @@ import { cn } from '@/lib/utils';
 const STYLE_URL = 'https://tiles.openfreemap.org/styles/positron';
 const ISTANBUL: [number, number] = [28.98, 41.03];
 const DEFAULT_WIDTH = 4;
-
-export interface MapVehicle {
-  id: string;
-  lat: number;
-  lng: number;
-  inService?: boolean;
-}
 
 export interface TransitMapProps {
   lines: NetworkLine[];
@@ -30,10 +22,6 @@ export interface TransitMapProps {
   me?: { lat: number; lng: number } | null;
   /** Line codes with a live disruption: drawn with a signal-red dashed overlay. */
   alerts?: string[];
-  /** Live vehicles (buses) to plot; `inService: false` draws them muted. */
-  vehicles?: MapVehicle[];
-  /** City-wide moving buses as [lng, lat, km/h]; slow ones are drawn in signal red. */
-  fleet?: [number, number, number][] | null;
   /** Fly to this point (e.g. a station picked from a list). */
   flyTo?: { lat: number; lng: number; zoom?: number } | null;
   onLineClick?: (code: string) => void;
@@ -61,22 +49,6 @@ function paintWhenReady(map: MLMap, lines: () => { lines: NetworkLine[]; widths?
   (map.getSource('net') as GeoJSONSource | undefined)?.setData(linesGeoJSON(l, widths, cssRgb('--fg'), alerts));
 }
 
-/** Bus marker (lucide "bus-front" on a filled disc), rasterised for MapLibre. */
-function busIcon(fill: string) {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48"><circle cx="24" cy="24" r="21" fill="${fill}" stroke="#ffffff" stroke-width="3"/><g transform="translate(12 12)" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6 2 7"/><path d="M10 6h4"/><path d="m22 7-2-1"/><rect width="16" height="16" x="4" y="3" rx="2"/><path d="M4 11h16"/><path d="M8 15h.01"/><path d="M16 15h.01"/><path d="M6 19v2"/><path d="M18 21v-2"/></g></svg>`;
-  const img = new Image(48, 48);
-  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-  return img.decode().then(() => img);
-}
-
-async function installBusIcons(map: MLMap) {
-  const [live, idle] = await Promise.all([busIcon(cssRgb('--signal')), busIcon('#8a857c')]);
-  for (const [name, img] of [['bus-live', live], ['bus-idle', idle]] as const) {
-    if (map.hasImage(name)) map.removeImage(name);
-    map.addImage(name, img, { pixelRatio: 2 });
-  }
-}
-
 const HIDDEN = /^(building|aeroway|railway|highway-shield|road_shield|airport|highway-name-(path|minor))/;
 
 /** Recolour the basemap and our own layers from the current theme's CSS variables. */
@@ -92,7 +64,7 @@ function paintAll(map: MLMap) {
     ink: cssRgb('--fg'),
   };
   for (const { id, type } of map.getStyle().layers ?? []) {
-    if (id.startsWith('net-') || id.startsWith('station') || id.startsWith('me') || id === 'vehicles' || id === 'fleet') continue;
+    if (id.startsWith('net-') || id.startsWith('station') || id.startsWith('me')) continue;
     if (HIDDEN.test(id)) {
       map.setLayoutProperty(id, 'visibility', 'none');
     } else if (type === 'background') {
@@ -115,21 +87,7 @@ function paintAll(map: MLMap) {
     map.setPaintProperty('stations', 'circle-stroke-color', c.ink);
     map.setPaintProperty('station-labels', 'text-color', c.ink);
     map.setPaintProperty('station-labels', 'text-halo-color', c.land);
-    map.setPaintProperty('fleet', 'circle-color', fleetColor());
   }
-}
-
-const fleetColor = (): maplibregl.ExpressionSpecification => ['case', ['<', ['get', 's'], SLOW_KMH], cssRgb('--signal'), cssRgb('--fg')];
-
-function fleetGeoJSON(fleet: [number, number, number][] | null | undefined) {
-  return {
-    type: 'FeatureCollection' as const,
-    features: (fleet ?? []).map(([lng, lat, s]) => ({
-      type: 'Feature' as const,
-      properties: { s },
-      geometry: { type: 'Point' as const, coordinates: [lng, lat] },
-    })),
-  };
 }
 
 function linesGeoJSON(lines: NetworkLine[], widths: Record<string, number> | undefined, ink: string, alerts: string[] = []) {
@@ -145,17 +103,6 @@ function linesGeoJSON(lines: NetworkLine[], widths: Record<string, number> | und
         alert: alerts.includes(l.code),
       },
       geometry: { type: 'MultiLineString' as const, coordinates: l.segments },
-    })),
-  };
-}
-
-function vehiclesGeoJSON(vehicles: MapVehicle[]) {
-  return {
-    type: 'FeatureCollection' as const,
-    features: vehicles.map((v) => ({
-      type: 'Feature' as const,
-      properties: { id: v.id, live: v.inService !== false },
-      geometry: { type: 'Point' as const, coordinates: [v.lng, v.lat] },
     })),
   };
 }
@@ -201,8 +148,6 @@ export default function TransitMap({
   focus = null,
   me = null,
   alerts = [],
-  vehicles = [],
-  fleet = null,
   flyTo = null,
   onLineClick,
   onStationClick,
@@ -214,8 +159,8 @@ export default function TransitMap({
   const fitted = useRef(false);
   const locale = useLocale();
   // Latest props for map event handlers and style reloads.
-  const latest = useRef({ lines, stations, widths, focus, me, alerts, vehicles, fleet, onLineClick, onStationClick });
-  latest.current = { lines, stations, widths, focus, me, alerts, vehicles, fleet, onLineClick, onStationClick };
+  const latest = useRef({ lines, stations, widths, focus, me, alerts, onLineClick, onStationClick });
+  latest.current = { lines, stations, widths, focus, me, alerts, onLineClick, onStationClick };
 
   // Create the map once.
   useEffect(() => {
@@ -250,11 +195,9 @@ export default function TransitMap({
     const install = () => {
       const ink = cssRgb('--fg');
       const land = cssVar('--map-land');
-      const { lines, stations, widths, alerts, vehicles, fleet } = latest.current;
+      const { lines, stations, widths, alerts } = latest.current;
 
       map.addSource('net', { type: 'geojson', data: linesGeoJSON(lines, widths, ink, alerts) });
-      map.addSource('vehicles', { type: 'geojson', data: vehiclesGeoJSON(vehicles) });
-      map.addSource('fleet', { type: 'geojson', data: fleetGeoJSON(fleet) });
       map.addSource('stations', { type: 'geojson', data: stationsGeoJSON(stations) });
       map.addSource('me', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
 
@@ -295,16 +238,6 @@ export default function TransitMap({
         paint: { 'line-color': '#000', 'line-opacity': 0, 'line-width': 18 },
       });
       map.addLayer({
-        id: 'fleet',
-        type: 'circle',
-        source: 'fleet',
-        paint: {
-          'circle-color': fleetColor(),
-          'circle-opacity': ['case', ['<', ['get', 's'], SLOW_KMH], 0.9, 0.45],
-          'circle-radius': ['interpolate', ['linear'], ['zoom'], 9, 1.3, 12, 2.6, 15, 4.5],
-        },
-      });
-      map.addLayer({
         id: 'stations',
         type: 'circle',
         source: 'stations',
@@ -339,20 +272,6 @@ export default function TransitMap({
         },
         paint: { 'text-color': ink, 'text-halo-color': land, 'text-halo-width': 1.6 },
       });
-      map.addLayer({
-        id: 'vehicles',
-        type: 'symbol',
-        source: 'vehicles',
-        layout: {
-          'icon-image': ['case', ['get', 'live'], 'bus-live', 'bus-idle'],
-          'icon-size': ['interpolate', ['linear'], ['zoom'], 9, 0.6, 13, 1.05, 16, 1.4],
-          'icon-allow-overlap': true,
-          'icon-ignore-placement': true,
-          'symbol-sort-key': ['case', ['get', 'live'], 1, 0],
-        },
-        paint: { 'icon-opacity': ['case', ['get', 'live'], 1, 0.55] },
-      });
-      void installBusIcons(map);
       map.addLayer({
         id: 'me-halo',
         type: 'circle',
@@ -417,7 +336,6 @@ export default function TransitMap({
         linesGeoJSON(latest.current.lines, latest.current.widths, cssRgb('--fg'), latest.current.alerts),
       );
       map.setPaintProperty('net-alert', 'line-color', cssRgb('--signal'));
-      void installBusIcons(map);
     });
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
     return () => observer.disconnect();
@@ -448,16 +366,6 @@ export default function TransitMap({
     const src = mapRef.current?.getSource('net') as GeoJSONSource | undefined;
     src?.setData(linesGeoJSON(latest.current.lines, latest.current.widths, cssRgb('--fg'), latest.current.alerts));
   }, [alertKey]);
-
-  useEffect(() => {
-    const src = mapRef.current?.getSource('vehicles') as GeoJSONSource | undefined;
-    src?.setData(vehiclesGeoJSON(vehicles));
-  }, [vehicles]);
-
-  useEffect(() => {
-    const src = mapRef.current?.getSource('fleet') as GeoJSONSource | undefined;
-    src?.setData(fleetGeoJSON(fleet));
-  }, [fleet]);
 
   useEffect(() => {
     if (mapRef.current?.getLayer('net-line')) applyFocus(mapRef.current, focus);

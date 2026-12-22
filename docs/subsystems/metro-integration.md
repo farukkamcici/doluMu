@@ -32,7 +32,7 @@ This integration follows a **Hybrid Static/Dynamic Architecture** to maximize pe
 │                   │                │  /api/metro/duration        │
 │  Calls:           │                │                             │
 │  - GetLines       │                │  Cache Strategy:            │
-│  - GetStations    │                │  - Schedule: 60s TTL        │
+│  - GetStations    │                │  - Schedule: stored, any age│
 │  - GetDirections  │                │  - Status: 5min TTL         │
 │                   │                │  - Duration: 24h TTL        │
 └───────────────────┘                └─────────────────────────────┘
@@ -103,11 +103,11 @@ uvicorn src.api.main:app --reload --port 8000
 ```
 
 **Available endpoints:**
-- `POST /api/metro/schedule` - Live train arrivals
+- `POST /api/metro/schedule` - Newest stored timetable of a platform; never asks Metro İstanbul, which does not answer the server
+  (404 unknown platform, 503 none stored)
 - `GET /api/metro/status` - Network status + alerts
-- `POST /api/metro/duration` - Travel times
+- `POST /api/metro/duration` - Always 503 at once: travel times were never stored
 - `POST /api/metro/admin/clear-cache` - Cache management
-- `GET /api/metro/admin/cache-stats` - Cache monitoring
 
 ### 3. Frontend Integration
 
@@ -130,7 +130,7 @@ topology.lines['M1A'].stations.forEach(station => {
 });
 ```
 
-Fetch real-time data:
+Fetch timetables and status:
 
 ```javascript
 // Get train schedule
@@ -209,29 +209,7 @@ Content-Type: application/json
 }
 ```
 
-**Response:**
-```json
-{
-  "Success": true,
-  "Error": null,
-  "Data": [
-    {
-      "TrainId": "T-1234",
-      "DestinationStationName": "ATATÜRK HAVALIMANI",
-      "RemainingMinutes": 3,
-      "ArrivalTime": "14:33",
-      "IsCrowded": false
-    },
-    {
-      "TrainId": "T-1235",
-      "DestinationStationName": "ATATÜRK HAVALIMANI",
-      "RemainingMinutes": 8,
-      "ArrivalTime": "14:38",
-      "IsCrowded": true
-    }
-  ]
-}
-```
+The answer is the newest stored timetable (destinations and `TimeInfos`), with `ValidFor` saying which day it was fetched for.
 
 #### 2. Get Network Status
 
@@ -267,40 +245,7 @@ GET /api/metro/status
 
 #### 3. Get Travel Duration
 
-```bash
-POST /api/metro/duration
-Content-Type: application/json
-
-{
-  "BoardingStationId": 121,
-  "DirectionId": 66,
-  "DateTime": "2025-12-08T14:30:00+03:00"
-}
-```
-
-**Response:**
-```json
-{
-  "Success": true,
-  "Error": null,
-  "Data": [
-    {
-      "FromStationId": 121,
-      "ToStationId": 120,
-      "FromStationName": "YENIKAPI",
-      "ToStationName": "AKSARAY",
-      "DurationMinutes": 3
-    },
-    {
-      "FromStationId": 121,
-      "ToStationId": 119,
-      "FromStationName": "YENIKAPI",
-      "ToStationName": "EMNIYET",
-      "DurationMinutes": 6
-    }
-  ]
-}
-```
+`POST /api/metro/duration` answers 503 at once: travel times were never stored and Metro İstanbul does not answer the server.
 
 ---
 
@@ -310,9 +255,8 @@ Content-Type: application/json
 
 | Endpoint | TTL | Reason | Cache Key |
 |----------|-----|--------|-----------|
-| `/schedule` | 60s | Real-time train data | `schedule:{StationId}:{DirectionId}` |
+| `/schedule` | stored | Read from `metro_schedules`, filled nightly | – |
 | `/status` | 5min | Status changes infrequently | `network_status` |
-| `/duration` | 24h | Infrastructure rarely changes | `duration:{StationId}:{DirectionId}` |
 
 ### Error Handling
 
@@ -359,9 +303,6 @@ curl -X POST http://localhost:8000/api/metro/schedule \
 # Status
 curl http://localhost:8000/api/metro/status
 
-# Cache stats
-curl http://localhost:8000/api/metro/admin/cache-stats
-
 # Clear cache
 curl -X POST http://localhost:8000/api/metro/admin/clear-cache
 ```
@@ -387,8 +328,8 @@ cat frontend/public/data/metro_topology.json | jq '.metadata'
 | `/GetLines` | GET | Fetch all metro lines | Ingestion Script |
 | `/GetStationById/{LineId}` | GET | Fetch stations for a line | Ingestion Script |
 | `/GetDirectionsByLineIdAndStationId` | POST | Fetch valid directions | Ingestion Script |
-| `/GetTimeTable` | POST | Live train arrivals | Backend API |
-| `/GetStationBetweenTime` | POST | Travel durations | Backend API |
+| `/GetTimeTable` | POST | Timetables | Nightly prefetch |
+| `/GetStationBetweenTime` | POST | Travel durations | Nobody (not stored) |
 | `/GetServiceStatuses` | GET | Line operational status | Backend API |
 | `/GetAnnouncementsByLine` | POST | Service alerts | Backend API |
 
@@ -411,7 +352,7 @@ cat frontend/public/data/metro_topology.json | jq '.metadata'
 **Symptoms:** Train schedule shows outdated times
 
 **Solutions:**
-1. Check cache TTL: `GET /api/metro/admin/cache-stats`
+1. See `ValidFor` in the answer: the day the stored timetable was fetched for
 2. Manually clear cache: `POST /api/metro/admin/clear-cache?cache_type=schedule`
 3. Restart backend to reset all caches
 

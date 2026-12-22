@@ -61,14 +61,7 @@
     "busHint": "Search above for bus lines.",
     "trafficValue": "{percent}%",
     "traffic": "Traffic",
-    "nearbyStops": "Stops near you",
-    "fleet": {
-      "toggle": "Buses",
-      "moving": "{count} buses moving",
-      "slow": "under {kmh} km/h: {count}",
-      "loading": "Loading buses…",
-      "error": "Bus positions unavailable"
-    }
+    "nearbyStops": "Stops near you"
   },
   "search": {
     "label": "Search lines",
@@ -287,32 +280,25 @@
     "tripNow": "End to end (this hour)"
   },
   "bus": {
-    "liveTitle": "Stops and live buses",
-    "liveCount": "{count, plural, =0 {No buses in this direction right now} one {# bus in this direction now} other {# buses in this direction now}}",
     "stopsCount": "{count} stops",
-    "updated": "Positions as of {time}",
     "notRunning": "This line isn't in İETT's current list; it may no longer run.",
     "newLineTitle": "No forecast for this line",
-    "newLineBody": "This line isn't in the 2022–2024 data the model was trained on. Stops and live buses are still below.",
-    "nearest": "Nearest bus",
+    "newLineBody": "This line isn't in the 2022–2024 data the model was trained on.",
     "noneComing": "None coming",
     "showAll": "Show all stops",
     "showLess": "Show fewer",
-    "offRoute": "{count, plural, one {# bus is off route (heading to the depot or first stop).} other {# buses are off route (heading to the depot or first stop).}}",
-    "etaNote": "Times are estimated from actual running times on the same weekday last week.",
     "arriving": "arriving",
     "eta": "{min} min"
   },
   "stop": {
     "title": "Stop",
     "lines": "Lines at this stop",
+    "arrivalsUnavailable": "Arrival times are unavailable right now.",
     "towards": "Towards {stop}",
     "notFoundTitle": "Stop not found",
     "notFoundBody": "There is no İETT stop with code “{code}”.",
-    "liveNote": "Arrival times are estimated from live bus positions and İETT's recent actual running times.",
     "linesCount": "{count, plural, one {# line} other {# lines}}",
     "terminus": "Terminus",
-    "etaStops": "{n, plural, =0 {at stop} one {# stop} other {# stops}}",
     "sheltered": "Sheltered",
     "smart": "Live display",
     "accessible": "Wheelchair accessible"
@@ -420,7 +406,7 @@
       "questions": [
         {
           "q": "Is crowding live?",
-          "a": "No. Crowding is an hourly forecast made from past ridership, the calendar and the weather. Arrival times, vehicle positions and disruptions come live from İBB, Metro İstanbul and İETT."
+          "a": "No. Crowding is an hourly forecast made from past ridership, the calendar and the weather. Arrival times and disruptions come live from İBB, Metro İstanbul and İETT."
         },
         {
           "q": "Why is \"Near you\" empty?",

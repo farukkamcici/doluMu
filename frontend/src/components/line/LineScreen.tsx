@@ -19,10 +19,9 @@ import { buildDayProfile } from '@/lib/crowd';
 import { RAIL_COLORS, isMetroTopologyLine, modeOf } from '@/lib/lines';
 import { lineEntries, lineStations, type NetworkLine, type NetworkStation } from '@/lib/network';
 import { useBusHistory, useForecast, useLine, useLineStatus, useSchedule } from '@/lib/queries';
-import { classifyVehicles, routeThroughStops, useBusRoutes } from '@/lib/live/routes';
-import { useBusLine, useBusRegistry, useBusVehiclesMany, useRailRidership } from '@/lib/live/client';
-import { fullRunMinutes, nextArrivals } from '@/lib/live/eta';
-import { minutesToNextDeparture } from '@/lib/departures';
+import { routeThroughStops, useBusRoutes } from '@/lib/live/routes';
+import { useBusLine, useRailRidership } from '@/lib/live/client';
+import { fullRunMinutes } from '@/lib/live/eta';
 import { addDays } from '@/lib/time';
 import { usePrefs } from '@/store/prefs';
 import { useNow } from '@/hooks/useNow';
@@ -83,28 +82,19 @@ export function LineScreen({ code }: { code: string }) {
   const [station, setStation] = useState<NetworkStation | null>(null);
   const [flyTo, setFlyTo] = useState<{ lat: number; lng: number; zoom?: number } | null>(null);
 
-  // The forecast DB knows lines from 2022–24 ridership; İETT's live registry knows today's lines.
+  // The forecast DB knows lines from 2022–24 ridership; İETT's current list knows today's lines.
   const line = useLine(code);
-  const registry = useBusRegistry();
-  const liveInfo = registry.data?.find((l) => l.code === code) ?? null;
-  const inDb = line.isSuccess;
   const rail = isMetroTopologyLine(code) || code === 'M1' || code === 'MARMARAY';
+  const busLive = useBusLine(rail ? null : code);
+  const liveInfo = busLive.data?.info ?? null;
+  const inDb = line.isSuccess;
   // Rail codes win: İETT also runs replacement buses under metro codes (e.g. "M7 NURTEPE - MECIDIYEKÖY").
   const mode = rail ? 'rail' : modeOf(code, line.data?.transport_type_id ?? (liveInfo ? 1 : null));
   const busLike = mode === 'bus' || mode === 'metrobus';
   const dbMissing = line.error instanceof ApiError && line.error.status === 404;
-  const notFound = dbMissing && !rail && !liveInfo && (registry.isSuccess || registry.isError);
-  const retired = busLike && inDb && registry.isSuccess && !liveInfo;
+  const notFound = dbMissing && !rail && !liveInfo && !busLive.isLoading;
+  const retired = busLike && !!busLive.data?.retired;
 
-  const busLive = useBusLine(busLike ? code : null);
-  // Metrobüs: all 34-family variants share the road and the stations.
-  const vehicleCodes = useMemo(() => {
-    if (!busLike) return [];
-    if (mode !== 'metrobus') return [code];
-    const family = (registry.data ?? []).map((l) => l.code).filter((c) => /^34[A-ZÇĞİÖŞÜ]{0,3}$/.test(c));
-    return family.length ? family : [code];
-  }, [busLike, mode, code, registry.data]);
-  const vehicles = useBusVehiclesMany(vehicleCodes);
   const schedule = useSchedule(code, busLike && (inDb || !!liveInfo));
   const directions = useMemo(() => {
     if (!busLike) return [];
@@ -114,9 +104,11 @@ export function LineScreen({ code }: { code: string }) {
   const direction: Direction | null = busLike ? (dir && directions.includes(dir) ? dir : directions[0] ?? null) : null;
 
   const date = day === 'today' ? now.date : addDays(now.date, 1);
-  const forecast = useForecast(inDb ? code : null, date, direction);
-  const todayForecast = useForecast(inDb ? code : null, now.date, direction);
-  const status = useLineStatus(inDb ? code : null, direction);
+  // Asked together with the line itself, not after it: one round trip less before the page says anything.
+  const known = dbMissing ? null : code;
+  const forecast = useForecast(known, date, direction);
+  const todayForecast = useForecast(known, now.date, direction);
+  const status = useLineStatus(known, direction);
   const routes = useBusRoutes(busLike ? code : null);
   const history = useBusHistory(busLike ? code : null);
   const ridership = useRailRidership(!busLike);
@@ -130,7 +122,7 @@ export function LineScreen({ code }: { code: string }) {
   const liveDirection = direction ? busLive.data?.directions[direction] : undefined;
 
   // Map: the rail network for context, this line on top. Buses: İETT's real road geometry of the
-  // main variant for the chosen direction (falls back to joining the stops), stops, live vehicles.
+  // main variant for the chosen direction (falls back to joining the stops), and the stops.
   const ownRoute = useMemo(
     () => (busLike ? routeThroughStops(routes.data, direction, liveDirection?.stops ?? []) : null),
     [busLike, routes.data, direction, liveDirection],
@@ -158,27 +150,6 @@ export function LineScreen({ code }: { code: string }) {
     return lineStations(code, network.metro, network.marmaray, network.stations);
   }, [busLike, liveDirection, code, network.metro, network.marmaray, network.stations]);
 
-  // Vehicles assigned to the line include ones driving to/from the depot: classify by distance to
-  // their route variant, and place them by stop membership (robust across Metrobüs variants).
-  const directionVehicles = useMemo(() => {
-    const stopsHere = new Set((liveDirection?.stops ?? []).map((s) => s.code));
-    const allStops = Object.values(busLive.data?.directions ?? {}).flatMap((d) => d?.stops ?? []);
-    return classifyVehicles(vehicles.data, routes.data, allStops).filter(
-      (v) => (v.nearStop && stopsHere.has(v.nearStop) && v.inService) || (!v.inService && v.variant?.dir === direction),
-    );
-  }, [vehicles.data, routes.data, liveDirection, direction, busLive.data]);
-  const liveVehicles = directionVehicles;
-
-  // Running time of a full trip at this hour (same weekday last week), scaled per stop for arrivals.
-  const runMinutes = useMemo(
-    () => (busLike ? fullRunMinutes(history.data?.tripMinutes, routes.data, direction, now.hour) : null),
-    [busLike, history.data, routes.data, direction, now.hour],
-  );
-  const startWait = direction ? minutesToNextDeparture(schedule.data?.[direction], now.minutes) : null;
-  const arrivals = useMemo(
-    () => nextArrivals(liveDirection?.stops ?? [], directionVehicles, runMinutes, startWait),
-    [liveDirection, directionVehicles, runMinutes, startWait],
-  );
   const recorded = busLike && fullRunMinutes(history.data?.tripMinutes, undefined, direction, now.hour);
   const entries = useMemo(
     () => (busLike ? null : lineEntries(code, ownStations, network.metro, ridership.data)),
@@ -228,7 +199,6 @@ export function LineScreen({ code }: { code: string }) {
       widths={widths}
       focus={code}
       alerts={disruptions.length ? [code] : []}
-      vehicles={liveVehicles}
       flyTo={flyTo}
       onLineClick={(c) => c !== code && router.push(`/line/${encodeURIComponent(c)}`)}
       onStationClick={selectStation}
@@ -260,7 +230,7 @@ export function LineScreen({ code }: { code: string }) {
               </div>
             ) : (
               <>
-                <h1 className="font-display text-[22px] font-bold leading-tight tracking-tight">{name || liveInfo?.name || code}</h1>
+                <h1 className="font-display text-[22px] font-bold leading-tight tracking-tight">{liveInfo?.name || name || code}</h1>
                 <p className="text-sm text-fg-muted">{tm(mode)}</p>
               </>
             )}
@@ -339,14 +309,9 @@ export function LineScreen({ code }: { code: string }) {
             </Block>
           )}
 
-          {busLike && liveDirection && direction ? (
+          {busLike && liveDirection ? (
             <Block>
-              <BusStops
-                direction={liveDirection}
-                vehicles={vehicles.data ? directionVehicles : undefined}
-                vehiclesAt={vehicles.dataUpdatedAt}
-                arrivals={arrivals}
-              />
+              <BusStops direction={liveDirection} />
             </Block>
           ) : null}
 

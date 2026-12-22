@@ -50,7 +50,7 @@ export interface EquipmentOutage {
   station: string;
   since: string | null;
   /** "Arıza" (fault) or "Çalıştırılmıyor" (switched off) etc. */
-  type: string;
+  type?: string;
 }
 
 export interface MetroStatus {
@@ -89,7 +89,7 @@ export interface BusStop {
   name: string;
   lat: number;
   lng: number;
-  district: string | null;
+  district?: string | null;
 }
 
 export interface BusDirection {
@@ -101,6 +101,8 @@ export interface BusDirection {
 export interface BusLineDetail {
   info: BusLineInfo | null;
   directions: Partial<Record<'G' | 'D', BusDirection>>;
+  /** Missing in İETT's current list. */
+  retired?: boolean;
 }
 
 export interface BusVehicle {

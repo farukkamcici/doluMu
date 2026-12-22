@@ -137,7 +137,7 @@
   font-family: inherit;
   font-size: 10px;
   background: rgb(var(--card) / 0.8) !important;
-  color: rgb(var(--fg-muted));
+  color: rgb(var(--fg-muted)) !important; /* MapLibre's compact style sets black, unreadable in the dark theme */
 }
 .maplibregl-ctrl-attrib a {
   color: inherit !important;

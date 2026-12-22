@@ -1,21 +1,18 @@
-"""Offline checks for timetable, alert and traffic recovery."""
+"""Offline checks for timetable and alert recovery."""
 
-import asyncio
-import json
 import os
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
-from datetime import datetime, timedelta
+from datetime import datetime
 from threading import Event, current_thread
-from unittest import IsolatedAsyncioTestCase, TestCase
+from unittest import TestCase
 from unittest.mock import patch
 
-import httpx
 import requests
 
 # Importing the database models constructs an engine. No DB is contacted.
 with patch.dict(os.environ, {"POSTGRES_PORT": "5432"}):
-    from src.api.routers import forecast, traffic
+    from src.api.routers import forecast
     from src.api.services import schedule_service as schedules
     from src.api.services import status_service as status
     from src.api.services.iett_registry import IettLineRegistry
@@ -40,6 +37,15 @@ class TransitTests(TestCase):
     def refresh(self, error=None):
         with patch.object(self.registry, "_fetch", side_effect=error, return_value={"34"}):
             self.registry._refresh()
+
+    def test_nobody_waits_right_after_a_start(self):
+        release = Event()
+        self.addCleanup(release.set)
+        with patch.object(self.registry, "_fetch", side_effect=lambda: release.wait(5) and {"34"}):
+            self.assertEqual(schedules.schedule_service.get_schedule("34")["data_status"], "FETCH_FAILED")
+            status.status_service.get_line_status("34")
+        self.db.fetch_schedule_from_api.assert_not_called()
+        self.alerts.assert_not_called()
 
     def test_only_connection_timeouts_affect_other_services(self):
         for error in (ValueError(), requests.ReadTimeout(), requests.HTTPError()):
@@ -131,58 +137,3 @@ class TransitTests(TestCase):
                 release.set()
                 if workers:
                     workers[0].join(2)
-
-
-class TrafficTests(IsolatedAsyncioTestCase):
-    def setUp(self):
-        stack = ExitStack()
-        self.addCleanup(stack.close)
-        stack.enter_context(patch.multiple(traffic, _pending=None, _retry_at=0, _short_retry=False, _traffic_cache=None, _cache_timestamp=None))
-        self.client = stack.enter_context(patch.object(traffic.httpx, "AsyncClient"))
-        self.get = self.client.return_value.__aenter__.return_value.get
-
-    async def test_single_flight_timeout_and_recovery(self):
-        traffic._traffic_cache = {"percent": 42}
-        traffic._cache_timestamp = datetime.now() - timedelta(seconds=301)
-        self.get.side_effect = httpx.ConnectTimeout("test")
-        results = await asyncio.gather(*(traffic.get_istanbul_traffic() for _ in range(5)))
-        results.append(await traffic.get_istanbul_traffic())
-        for response in results:
-            self.assertEqual(response.status_code, 200)
-            data = json.loads(response.body)
-            self.assertIsNone(data["percent"])
-            self.assertEqual(data["error"], "fetch_failed")
-        self.get.assert_awaited_once()
-        traffic._retry_at -= 31
-        self.get.side_effect = None
-        self.get.return_value = httpx.Response(200, json={"TI": 67}, request=httpx.Request("GET", "https://example.org"))
-        for _ in range(2):
-            self.assertEqual(json.loads((await traffic.get_istanbul_traffic()).body)["percent"], 67)
-        self.assertEqual(self.get.await_count, 2)
-        self.assertEqual(traffic._retry_at, 0)
-        self.assertEqual(self.client.call_args.kwargs["timeout"].read, 10)
-
-    async def test_slow_recovered_connection_gets_a_full_timeout_again(self):
-        attempts = []
-
-        async def connect(*args, **kwargs):
-            limit = self.client.call_args.kwargs["timeout"].connect
-            attempts.append(limit)
-            if len(attempts) == 1 or limit < 3:
-                raise httpx.ConnectTimeout("test")
-            return httpx.Response(200, json={"TI": 51}, request=httpx.Request("GET", "https://example.org"))
-
-        self.get.side_effect = connect
-        with patch.object(traffic, "monotonic") as clock:
-            for now in (100, 130, 160):
-                clock.return_value = now
-                batch = await asyncio.gather(*(traffic.get_istanbul_traffic() for _ in range(5)))
-                self.assertEqual([json.loads(r.body)["percent"] for r in batch], [51 if now == 160 else None] * 5)
-        self.assertEqual(attempts, [10, 2, 10])
-        self.assertEqual(traffic._retry_at, 0)
-
-    async def test_http_and_read_errors_do_not_open_circuit(self):
-        self.get.side_effect = [httpx.Response(503, request=httpx.Request("GET", "https://example.org")), httpx.ReadTimeout("test")]
-        for error in ["upstream_error", "fetch_failed"]:
-            self.assertEqual(json.loads((await traffic.get_istanbul_traffic()).body)["error"], error)
-            self.assertEqual(traffic._retry_at, 0)

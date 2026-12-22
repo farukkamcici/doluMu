@@ -47,7 +47,7 @@ export function SearchDialog({ open, onOpenChange }: SearchDialogProps) {
   }, [debounced, network.stations]);
 
   // İETT's live registry: hide bus lines that no longer run, add current lines the forecast DB lacks.
-  const registry = useBusRegistry();
+  const registry = useBusRegistry(open);
   const busStops = useBusStops(open && foldForMatch(debounced).length >= 3);
   const stopHits = useMemo(() => {
     const q = foldForMatch(debounced);

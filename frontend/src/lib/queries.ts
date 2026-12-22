@@ -1,5 +1,5 @@
 'use client';
-import { useQueries, useQuery, keepPreviousData } from '@tanstack/react-query';
+import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import { api, ApiError, type Direction } from './api';
 import { fetchTopology } from './topology';
 import { fetchMarmaray } from './network';
@@ -87,25 +87,6 @@ export function useCapacity(code: string | null, enabled = true) {
   });
 }
 
-export function useTraffic() {
-  return useQuery({
-    queryKey: ['traffic'],
-    queryFn: api.getTraffic,
-    staleTime: 5 * MINUTE,
-    refetchInterval: 5 * MINUTE,
-    retry,
-  });
-}
-
-export function useNowcast() {
-  return useQuery({
-    queryKey: ['nowcast'],
-    queryFn: api.getNowcast,
-    staleTime: 15 * MINUTE,
-    retry,
-  });
-}
-
 export function useTopology(enabled = true) {
   return useQuery({
     queryKey: ['topology'],
@@ -121,17 +102,5 @@ export function useMarmarayStations(enabled = true) {
     queryFn: fetchMarmaray,
     enabled,
     staleTime: Infinity,
-  });
-}
-
-/** Today's forecasts for many lines at once (network board and map). */
-export function useForecasts(codes: string[], date: string) {
-  return useQueries({
-    queries: codes.map((code) => ({
-      queryKey: ['forecast', code, date, null],
-      queryFn: () => api.getForecast(code, date),
-      staleTime: 30 * MINUTE,
-      retry,
-    })),
   });
 }

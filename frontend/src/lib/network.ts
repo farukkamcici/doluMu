@@ -197,10 +197,14 @@ export function buildNetworkLines(
   return [...out.filter((l) => l.style !== 'metro'), ...out.filter((l) => l.style === 'metro')];
 }
 
-export const normName = (name: string) =>
-  name
-    .toLocaleLowerCase('tr-TR')
-    .replace(/[^a-z0-9çğıöşü]/g, '');
+const normNames = new Map<string, string>();
+
+/** Kept per name: stations are compared pair by pair, and lowering 270 names some 80,000 times held a phone up for seconds. */
+export function normName(name: string): string {
+  let norm = normNames.get(name);
+  if (norm === undefined) normNames.set(name, (norm = name.toLocaleLowerCase('tr-TR').replace(/[^a-z0-9çğıöşü]/g, '')));
+  return norm;
+}
 
 /** Stations of all rail lines, with same-name stations within 400 m merged into transfers. */
 export function buildNetworkStations(metro: MetroNetwork | undefined, marmaray: MarmarayStations | undefined): NetworkStation[] {

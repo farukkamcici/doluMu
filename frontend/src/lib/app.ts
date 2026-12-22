@@ -13,3 +13,6 @@ const STUDIO_URL = 'https://kamcici-studio.github.io/dolumu';
 
 export const studioPage = (page: 'privacy' | 'support', locale: string) =>
   `${STUDIO_URL}/${locale === 'tr' ? 'tr/' : ''}${page}/`;
+
+/** What the home page shows first: asked for while its scripts still load. */
+export const HOME_DATA = ['/api/app/board', '/api/app/context', '/api/app/status'];

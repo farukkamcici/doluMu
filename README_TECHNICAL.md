@@ -85,7 +85,7 @@ The codebase follows a **modular data science architecture** with clear separati
    - `scheduler.py`: APScheduler integration with 5 automated cron jobs (bus schedule prefetch, metro timetable prefetch, forecast generation, cleanup, quality-check)
    - `services/store.py`: **Feature Store** with multi-year seasonal lag fallback strategy
    - `services/batch_forecast.py`: Batch prediction service with retry logic and fallback statistics
-   - `routers/`: RESTful endpoints for forecasting, nowcasting, admin operations, line search, and traffic proxy
+   - `routers/`: RESTful endpoints for forecasting, nowcasting, admin operations, and line search
 
 ---
 
@@ -100,7 +100,6 @@ The codebase follows a **modular data science architecture** with clear separati
 | **Turkish Holiday Calendar** | Manual CSV | `is_holiday`, `holiday_win_m1/p1`, `is_school_term` | Annual |
 | **IETT SOAP API (Stops)** | SOAP/XML (GetDurak_json) | Stop coordinates + metadata, exported as JSON for the frontend | On-demand / batch ingestion |
 | **IETT SOAP API (Routes)** | SOAP/XML (GetHat_json + DurakDetay_GYY) | Per-line ordered stop sequences (G/D directions), exported as JSON | On-demand / batch ingestion |
-| **İBB Traffic API** | JSON (TrafficIndex_Sc1_Cont) | `TI` (traffic index), `TI_Av` (average index) | Real-time (5-min cache) |
 
 ### Feature Engineering Justification
 
@@ -394,7 +393,7 @@ The line page draws the route returned by `GET /api/lines/{code}/route` (per dir
 - Bundles helper `update_directions.py` to normalize direction labels and IDs before loading into the frontend.
 
 **Backend Metro Router** (`src/api/services/metro_service.py`, `src/api/routers/metro.py`):
-- Loads the JSON topology into memory and exposes `/metro/topology`, `/metro/lines/{code}`, `/metro/schedule`, `/metro/duration`, and admin cache endpoints with dedicated Pydantic schemas in `src/api/schemas.py`.
+- Loads the JSON topology into memory and exposes `/metro/topology`, `/metro/lines/{code}`, `/metro/schedule` (stored timetables only), and admin cache endpoints with dedicated Pydantic schemas in `src/api/schemas.py`.
 - Converts Metro Istanbul timetable responses into the normalized structure (destination, `TimeInfos`, `RemainingMinutes`) consumed by the frontend.
 
 **Frontend Metro Experience**:

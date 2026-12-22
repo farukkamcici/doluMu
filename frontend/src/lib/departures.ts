@@ -23,9 +23,3 @@ export function toDepartures(times: string[] | undefined): Departure[] {
   }
   return out.sort((a, b) => a.minutes - b.minutes);
 }
-
-/** Minutes until the next planned departure from the first stop (null when none is left today). */
-export function minutesToNextDeparture(times: string[] | undefined, nowMinutes: number): number | null {
-  const next = toDepartures(times).find((d) => d.minutes >= nowMinutes);
-  return next ? next.minutes - nowMinutes : null;
-}

@@ -1,56 +1,36 @@
 """
 Metro Istanbul Backend API Router.
 
-Dynamic data layer for real-time metro information.
-All endpoints proxy Metro Istanbul API with intelligent caching.
+Every answer comes from what is stored here. No request asks Metro Istanbul: İBB never answers a server
+abroad, so each one waited for the timeout, and with it the whole engine.
 
 Endpoints:
-    POST /metro/schedule - Live train arrivals (60s cache)
-    POST /metro/duration - Travel time between stations (24h cache)
-
-Architecture:
-    - Frontend uses static metro_topology.json for map/coordinates
-    - Backend provides real-time data through these cached endpoints
-    - Cache keys include direction/line for granular invalidation
+    POST /metro/schedule - The stored timetable of a station
+    POST /metro/duration - Always 503: travel times are not stored
 
 Author: Backend Team
 Date: 2025-12-08
 """
 
 from fastapi import APIRouter, HTTPException, Body, Depends
-from cachetools import TTLCache
 import logging
-from datetime import datetime, date
-from typing import List, Dict, Optional
+from typing import List, Optional
 from sqlalchemy.orm import Session
 
 from ..schemas import (
     TimeTableRequest,
-    TimeTableResponse,
-    MetroScheduleResponse,
-    TrainArrival,
-    StationDistanceResponse,
     MetroLineStationsResponse,
     MetroStationAccessibility,
     MetroStationInfo
 )
 from ..services.metro_service import metro_service
 from ..services.metro_schedule_cache import metro_schedule_cache_service
-from ..clients.metro_api import metro_api_client
 from ..db import get_db
 from ..models import AdminUser, MetroScheduleCache
 from ..auth import get_current_user
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/metro", tags=["Metro"])
-
-# Metro Istanbul API Configuration
-METRO_API_BASE = "https://api.ibb.gov.tr/MetroIstanbul/api/MetroMobile/V2"
-
-# Cache Configuration
-
-# Travel Duration: 24 hours (static infrastructure data)
-_duration_cache = TTLCache(maxsize=1000, ttl=86400)
 
 
 # ============================================================================
@@ -262,245 +242,32 @@ async def search_stations(q: str):
     "/schedule",
     summary="Get Metro Train Schedule",
     description="""
-    Fetches full day schedule or upcoming trains based on request.
-    Data is served from the pre-fetched metro schedule cache when available,
-    falling back to the upstream Metro Istanbul API as needed.
+    The newest stored timetable of a station and direction, whatever its age; `ValidFor` is the day it was read for.
+    503 when none is stored. Metro Istanbul is never asked.
     """
 )
-async def get_train_schedule(
+def get_train_schedule(
     request: TimeTableRequest = Body(...),
     db: Session = Depends(get_db)
 ):
-    """
-    Get train departure schedule.
-    
-    Returns full day raw schedule (for widget display) or upcoming trains (for live tracking).
-    
-    Args:
-        request: TimeTableRequest with StationId, DirectionId, optional DateTime
-        
-    Returns:
-        Raw schedule with all times OR transformed upcoming trains
-        
-    Raises:
-        HTTPException 404: Station/direction not found
-        HTTPException 500: Metro API error
-    """
-    today = date.today()
-    cached_payload, is_stale, record = metro_schedule_cache_service.get_cached_schedule(
-        db,
-        request.BoardingStationId,
-        request.DirectionId,
-        valid_for=today,
-        max_stale_days=2
+    # At any age: `ValidFor` says for which day it was read.
+    payload, _, record = metro_schedule_cache_service.get_cached_schedule(
+        db, request.BoardingStationId, request.DirectionId, max_stale_days=None
     )
-
-    if cached_payload:
-        if is_stale:
-            logger.warning(
-                "Serving stale metro schedule for station=%s direction=%s (valid_for=%s)",
-                request.BoardingStationId,
-                request.DirectionId,
-                record.valid_for if record else today
-            )
-        return cached_payload
-
-    pair_meta = metro_schedule_cache_service.get_pair_metadata(request.BoardingStationId, request.DirectionId)
-    if not pair_meta:
+    if payload:
+        return {**payload, "ValidFor": record.valid_for.isoformat()}
+    if not metro_schedule_cache_service.get_pair_metadata(request.BoardingStationId, request.DirectionId):
         raise HTTPException(status_code=404, detail="Station/direction combination not found in topology")
-
-    try:
-        payload = metro_schedule_cache_service.fetch_schedule_from_api(
-            request.BoardingStationId,
-            request.DirectionId
-        )
-        metro_schedule_cache_service.store_schedule(
-            db,
-            station_id=request.BoardingStationId,
-            direction_id=request.DirectionId,
-            line_code=pair_meta.get('line_code'),
-            station_name=pair_meta.get('station_name'),
-            direction_name=pair_meta.get('direction_name'),
-            valid_for=today,
-            payload=payload
-        )
-        return payload
-    except RuntimeError as exc:
-        logger.error("Metro API timeout/failure for station=%s direction=%s: %s", request.BoardingStationId, request.DirectionId, exc)
-        fallback_payload, _, _ = metro_schedule_cache_service.get_cached_schedule(
-            db,
-            request.BoardingStationId,
-            request.DirectionId,
-            valid_for=None,
-            max_stale_days=None
-        )
-        if fallback_payload:
-            logger.warning("Returning last known metro schedule due to upstream failure")
-            return fallback_payload
-        raise HTTPException(status_code=504, detail="Metro API timeout - please try again later")
-
-
-def _transform_schedule_response(raw_data: dict) -> dict:
-    """
-    Transform IBB Metro schedule response to frontend-compatible format.
-    
-    Converts planned departure times (HH:MM) to estimated arrivals with RemainingMinutes.
-    
-    Args:
-        raw_data: Raw response from IBB GetTimeTable API
-        
-    Returns:
-        Transformed response matching TimeTableResponse schema
-    """
-    if not raw_data.get('Data') or len(raw_data['Data']) == 0:
-        return {
-            "Success": True,
-            "Error": None,
-            "Data": []
-        }
-    
-    schedule_data = raw_data['Data'][0]
-    times = schedule_data.get('TimeInfos', {}).get('Times', [])
-    destination = schedule_data.get('LastStation', 'Unknown')
-    
-    # Get current time in Istanbul timezone
-    from datetime import datetime, timezone, timedelta
-    istanbul_tz = timezone(timedelta(hours=3))
-    now = datetime.now(istanbul_tz)
-    current_time = now.time()
-    
-    # Convert times to TrainArrival objects
-    arrivals = []
-    for idx, time_str in enumerate(times):
-        try:
-            # Parse time (HH:MM format)
-            parts = time_str.split(':')
-            if len(parts) != 2:
-                continue
-                
-            hour = int(parts[0])
-            minute = int(parts[1])
-            
-            # Create datetime for comparison
-            train_time = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
-            
-            # Skip past trains
-            if train_time <= now:
-                continue
-            
-            # Calculate remaining minutes
-            time_diff = train_time - now
-            remaining_minutes = int(time_diff.total_seconds() / 60)
-            
-            # Only include trains within next 60 minutes
-            if remaining_minutes > 60:
-                continue
-            
-            arrivals.append({
-                "TrainId": f"TRAIN_{idx}",
-                "DestinationStationName": destination,
-                "RemainingMinutes": remaining_minutes,
-                "ArrivalTime": time_str,
-                "IsCrowded": False  # Not available from API
-            })
-            
-            # Limit to next 10 trains
-            if len(arrivals) >= 10:
-                break
-                
-        except (ValueError, IndexError) as e:
-            logger.warning(f"Failed to parse time '{time_str}': {e}")
-            continue
-    
-    return {
-        "Success": True,
-        "Error": None,
-        "Data": arrivals
-    }
+    raise HTTPException(status_code=503, detail="No timetable stored for this station and direction")
 
 
 # ============================================================================
 # ENDPOINT 2: TRAVEL DURATION (POST /metro/duration)
 # ============================================================================
 
-@router.post(
-    "/duration",
-    response_model=StationDistanceResponse,
-    summary="Get Travel Duration Between Stations",
-    description="""
-    Calculates travel time from a boarding station to all other stations in a direction.
-    
-    **Required from Frontend:**
-    - BoardingStationId: Starting station ID
-    - DirectionId: Direction of travel
-    
-    **Caching:** 24 hours TTL (infrastructure data rarely changes)
-    
-    **Upstream API:** POST /GetStationBetweenTime
-    
-    **Use Case:** Show "X minutes to Airport" on station detail popup
-    """
-)
-async def get_travel_duration(request: TimeTableRequest = Body(...)):
-    """
-    Get travel times from a station to all downstream stations.
-    
-    Args:
-        request: TimeTableRequest with StationId and DirectionId
-        
-    Returns:
-        List of station distances with travel time in minutes
-        
-    Raises:
-        HTTPException 404: Station/direction not found
-        HTTPException 500: Metro API error
-    """
-    # Build cache key (date-agnostic, durations don't change daily)
-    cache_key = f"duration:{request.BoardingStationId}:{request.DirectionId}"
-    
-    # Check cache
-    if cache_key in _duration_cache:
-        logger.debug(f"Cache hit for duration: {cache_key}")
-        return _duration_cache[cache_key]
-    
-    logger.info(f"Fetching travel durations for station {request.BoardingStationId}")
-    
-    try:
-        # Prepare request payload
-        payload = {
-            "BoardingStationId": request.BoardingStationId,
-            "DirectionId": request.DirectionId,
-            "DateTime": datetime.now().isoformat()
-        }
-        
-        # Call Metro API
-        response = metro_api_client.post(
-            f"{METRO_API_BASE}/GetStationBetweenTime",
-            json=payload,
-            timeout=10
-        )
-        response.raise_for_status()
-        data = response.json()
-        
-        # Validate response
-        if not data.get('Success'):
-            error_msg = data.get('Error', {}).get('Message', 'Unknown error')
-            raise HTTPException(
-                status_code=404,
-                detail=f"Metro API error: {error_msg}"
-            )
-        
-        # Cache and return (24h TTL)
-        _duration_cache[cache_key] = data
-        
-        return data
-        
-    except Exception as e:
-        logger.error(f"Failed to fetch travel duration: {e}")
-        raise HTTPException(
-            status_code=500,
-            detail="Failed to fetch travel duration"
-        )
+@router.post("/duration", summary="Travel times between stations: not available")
+async def get_travel_duration():
+    raise HTTPException(status_code=503, detail="Travel times between stations are not stored")
 
 
 # ============================================================================
@@ -522,7 +289,7 @@ async def clear_metro_cache(
     Clear metro data caches.
     
     Args:
-        cache_type: Optional filter - 'schedule', 'status', 'duration', or None for all
+        cache_type: Optional filter - 'schedule' or None for all
         
     Returns:
         Success message with cleared cache stats
@@ -534,45 +301,11 @@ async def clear_metro_cache(
         db.commit()
         cleared.append(f"schedule ({deleted} rows)")
     
-    if cache_type in [None, 'duration']:
-        count = len(_duration_cache)
-        _duration_cache.clear()
-        cleared.append(f"duration ({count} entries)")
-    
     logger.info(f"Cleared metro caches: {', '.join(cleared)}")
     
     return {
         "success": True,
         "message": f"Cleared caches: {', '.join(cleared)}"
-    }
-
-
-@router.get(
-    "/admin/cache-stats",
-    summary="Get Metro Cache Statistics",
-    description="Get current cache sizes and TTL info",
-    tags=["Admin", "Metro"]
-)
-async def get_cache_stats(
-    current_user: AdminUser = Depends(get_current_user),
-):
-    """
-    Get cache statistics for monitoring.
-    
-    Returns:
-        Dict with cache sizes and configuration
-    """
-    return {
-        "schedule": {
-            "size": len(_schedule_cache),
-            "max_size": _schedule_cache.maxsize,
-            "ttl_seconds": _schedule_cache.ttl
-        },
-        "duration": {
-            "size": len(_duration_cache),
-            "max_size": _duration_cache.maxsize,
-            "ttl_seconds": _duration_cache.ttl
-        }
     }
 
 

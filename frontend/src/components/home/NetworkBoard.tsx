@@ -8,6 +8,7 @@ import { LineBadge } from '@/components/transit/LineBadge';
 import { LEVEL_TEXT } from '@/components/transit/LevelPill';
 import { useMemo } from 'react';
 import { LEVELS, buildDayProfile, type CrowdLevel, type HourState } from '@/lib/crowd';
+import { useBoard } from '@/lib/live/client';
 import { useForecast } from '@/lib/queries';
 import { useNow } from '@/hooks/useNow';
 import { useLineDisruptions } from '@/components/live/outages';
@@ -26,13 +27,15 @@ export function BoardRow({ code, hour }: BoardRowProps) {
   const t = useTranslations();
   const name = useLineDisplayName(code);
   const now = useNow();
-  // Same query key as the home map's forecasts, so rows share that cache.
-  const forecast = useForecast(code, now.date);
+  // One answer has the whole network's levels; a line it lacks (buses), or an hour it is not from, needs its forecast.
+  const board = useBoard();
+  const current = board.data?.date === now.date && board.data.hour === hour ? board.data.lines[code] : undefined;
+  const forecast = useForecast(board.isLoading || current ? null : code, now.date);
   const profile = useMemo(() => (forecast.data ? buildDayProfile(forecast.data) : undefined), [forecast.data]);
-  const point = profile?.hours[hour];
   const disrupted = useLineDisruptions(code).length > 0;
-  const next = profile?.hours[(hour + 1) % 24];
-  const state: HourState | null = forecast.isError ? 'nodata' : !profile ? null : profile.hasData ? (point?.state ?? 'nodata') : 'nodata';
+  const next = current ? (current.next ?? current.state) : profile?.hours[(hour + 1) % 24].state;
+  const state: HourState | null =
+    current?.state ?? (forecast.isError ? 'nodata' : !profile ? null : profile.hasData ? (profile.hours[hour]?.state ?? 'nodata') : 'nodata');
 
   let trend = null;
   if (disrupted) {
@@ -42,13 +45,13 @@ export function BoardRow({ code, hour }: BoardRowProps) {
         {t('live.disruption')}
       </span>
     );
-  } else if (state && next && rank(state) >= 0 && rank(next.state) >= 0 && rank(next.state) !== rank(state)) {
+  } else if (state && next && rank(state) >= 0 && rank(next) >= 0 && rank(next) !== rank(state)) {
     // Only worth a line when the level changes within the hour.
-    const Icon = rank(next.state) > rank(state) ? ArrowUpRight : ArrowDownRight;
+    const Icon = rank(next) > rank(state) ? ArrowUpRight : ArrowDownRight;
     trend = (
       <span className="inline-flex items-center gap-1">
         <Icon className="h-3.5 w-3.5" />
-        {t('home.nextHour')}: {t(`levels.${next.state}`).toLocaleLowerCase()}
+        {t('home.nextHour')}: {t(`levels.${next}`).toLocaleLowerCase()}
       </span>
     );
   }

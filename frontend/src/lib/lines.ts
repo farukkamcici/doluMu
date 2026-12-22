@@ -93,5 +93,9 @@ export function routeLabel(line: Pick<LineSummary, 'line'> | null | undefined): 
   return parts.length ? parts.join(' – ') : '';
 }
 
+// The mode is shown next to the name, so "… Metro Hattı" / "… Tram Line" is redundant.
+const SUFFIX = /\s+(metro|tramvay|füniküler|teleferik)\s+hattı$|\s+(metro|tram|funicular)\s+line$|\s+aerial cable car line$/i;
+export const stripLineSuffix = (name: string) => name.replace(SUFFIX, '').trim();
+
 /** Lines suggested on the home screen before the user has favourites. */
 export const POPULAR_LINES = ['M2', 'MARMARAY', '34', 'M4', '500T', 'T1', '15F', 'M5'];

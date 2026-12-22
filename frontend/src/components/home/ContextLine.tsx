@@ -1,6 +1,6 @@
 'use client';
 import { useLocale, useTranslations } from 'next-intl';
-import { useNowcast, useTraffic } from '@/lib/queries';
+import { useCityContext } from '@/lib/live/client';
 import { ISTANBUL_TZ } from '@/lib/time';
 
 type WeatherKind = 'clear' | 'partly' | 'cloudy' | 'fog' | 'drizzle' | 'rain' | 'snow' | 'storm';
@@ -23,8 +23,7 @@ export function ContextLine() {
   const t = useTranslations('home');
   const tw = useTranslations('weatherCodes');
   const locale = useLocale();
-  const weather = useNowcast().data?.hour_0;
-  const traffic = useTraffic().data;
+  const { weather, traffic } = useCityContext().data ?? {};
   const date = new Intl.DateTimeFormat(locale, {
     timeZone: ISTANBUL_TZ,
     weekday: 'long',
@@ -33,8 +32,8 @@ export function ContextLine() {
   }).format(new Date());
 
   const parts = [date];
-  if (weather) parts.push(`${Math.round(weather.temperature_2m)}° ${tw(weatherKind(weather.weather_code)).toLocaleLowerCase(locale)}`);
-  if (traffic) parts.push(`${t('traffic').toLocaleLowerCase(locale)} ${t('trafficValue', { percent: traffic.percent })}`);
+  if (weather) parts.push(`${Math.round(weather.temp)}° ${tw(weatherKind(weather.code)).toLocaleLowerCase(locale)}`);
+  if (traffic) parts.push(`${t('traffic').toLocaleLowerCase(locale)} ${t('trafficValue', { percent: traffic })}`);
 
   return <p className="truncate text-sm text-fg-muted" suppressHydrationWarning>{parts.join(' · ')}</p>;
 }
