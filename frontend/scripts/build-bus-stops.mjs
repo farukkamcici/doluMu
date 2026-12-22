@@ -2,7 +2,7 @@
 // İETT has no "lines at stop" service and its GTFS stop_times is truncated, so we ask the live
 // per-line stop list (DurakDetay_GYY_wYonAdi) for every line once and invert it.
 // Usage: node scripts/build-bus-stops.mjs   (≈800 requests, ~2 minutes)
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -69,15 +69,13 @@ async function worker() {
 await Promise.all(Array.from({ length: 8 }, worker));
 
 // Stop facilities (GetDurak_json, all stops in one call): bit 1 sheltered, 2 smart display,
-// 4 wheelchair accessible. Optional: the index is still useful without them.
-const flags = new Map();
+// 4 wheelchair accessible. A stop without a complete record in the answer keeps the bits it had.
+const flags = new Map(JSON.parse(readFileSync(OUT, 'utf8')).stops.map((s) => [s[0], s[6]]));
 try {
   for (const d of JSON.parse(await soap('UlasimAnaVeri/HatDurakGuzergah.asmx', 'GetDurak_json', { DurakKodu: '' }))) {
-    const bits =
-      (/KAPALI/i.test(d.FIZIKI ?? '') ? 1 : 0) | (d.AKILLI === 'VAR' ? 2 : 0) | (/^Uygun$/i.test(d.ENGELLIKULLANIM ?? '') ? 4 : 0);
-    flags.set(String(d.SDURAKKODU), bits);
+    if ([d.FIZIKI, d.AKILLI, d.ENGELLIKULLANIM].some((v) => typeof v !== 'string')) continue;
+    flags.set(String(d.SDURAKKODU), (/KAPALI/i.test(d.FIZIKI) ? 1 : 0) | (d.AKILLI === 'VAR' ? 2 : 0) | (/^Uygun$/i.test(d.ENGELLIKULLANIM) ? 4 : 0));
   }
-  console.log(`${flags.size} stop facility records`);
 } catch (e) {
   console.warn(`stop facilities unavailable: ${e.message}`);
 }

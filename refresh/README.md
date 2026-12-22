@@ -17,24 +17,29 @@ At most one request a second, about 20 minutes in all.
 
 It runs in a home network that nobody outside may ever reach or steer. So:
 
-- The PC only opens connections: to these two hosts, `github.com` and `api.github.com`. The timer alone starts it. The unit cannot
-  `bind` or `listen`.
+- The PC only opens connections: to these two hosts, `github.com` (HTTPS and SSH) and `api.github.com`. The timer alone starts it.
+  The unit cannot `bind` or `listen`.
 - `guard.mjs` replaces `fetch` in the build scripts: fixed hosts, no redirects, no address in a private network, a size limit. The
   ridership script takes its download address out of an answer; without the guard that answer could point into the home network.
   This is a check inside the Node process, not a firewall: systemd's `IPAddressDeny` silently does nothing for user services.
-- Each step has its own sandbox without a home folder. The steps that download and check do not see the GitHub key; the step that
-  has it gets only checked files.
+- Each step has its own sandbox without a home folder. The steps that check the data and make the commit cannot create a socket, so
+  they have no network. Only the push sees a key: a deploy key that can write to this repo and nothing else.
 - What runs is the installed copy, never code from `main`: a push to GitHub must not run anything at home. So a change of a
   build script, `guard.mjs` or `refresh.py` needs the install step again.
-- A file replaces the old one only if its shape is right and its counts are near the old ones (`check_*` in `refresh.py`). Otherwise the old
-  file stays. A new date alone is not a change.
-- The issue and the journal hold our own words, never text from an answer. The scripts' output stays in `work/logs`.
+- A file replaces the old one only if every item in it is right, nearly all old ids are still there and its counts are near the old ones
+  (`check_*` in `refresh.py`). Otherwise the old file stays. A new date alone is not a change.
+- The issue is written last, outside the sandboxes, with the PC's `gh` login. It holds only fixed words, source names, dates and commit
+  names; the reasons are in the journal, the scripts' own output in `work/logs`.
 
 ## What a commit on `main` does
 
 It ships. Vercel publishes the website, and GitHub's `Deploy API` rebuilds and restarts the API, because the path is
-`frontend/public/data/**`. **Both ship all of `main`**, also earlier commits that were held back from the API with `[skip ci]`.
+`frontend/public/data/**`. **Both ship all of `main`**, also earlier commits that were held back with `[skip ci]`.
 (The old workflow never restarted the API: pushes with GitHub's own workflow token start no workflows.)
+
+So the job does not push while `main` holds such a commit. It reads that from git (`waiting` in `refresh.py`): a commit with a skip mark
+waits until a later one without a mark ships it; for the API that one must touch a path in `deploy-api.yml`. Git does not show a deploy
+that was started by hand, nor which commits were pushed together: after a release by hand, push a commit that starts the deploy.
 
 The job pushes straight to `main`, as the workflow did. Nobody reviews 800 data files a month, and an unmerged PR would leave the data old.
 
@@ -42,16 +47,18 @@ The job pushes straight to `main`, as the workflow did. Nobody reviews 800 data 
 
 | | |
 |---|---|
-| A source fails or looks wrong | Its old file stays, the others are committed. One issue, *Monthly data refresh: a source fails*, names it and why. |
-| It is down for months | One try a month; the same issue is updated and says since when. The next run without a failure closes it. |
-| No network, GitHub down, push refused | Nothing is published; it tries again the next day. |
-| Killed halfway, PC off | The next run starts from nothing. The month counts as done only after the push and the issue. |
+| A source cannot be fetched | Its old file stays, the others are committed. The next day tries that source again. |
+| A source is refused by the check | Its old file stays. It is tried again next month, or the next day if no source worked at all. |
+| Either of them | One issue, *Monthly data refresh: not complete*, says since when. It is updated and closes itself. |
+| `main` holds unreleased commits | Nothing is pushed and the issue names them. The checked data stays in `work/good` for the next day. |
+| No network, GitHub down | Nothing is published; it tries again the next day. |
+| Killed halfway, PC off | The next run fetches again what was not pushed. The month counts as done only after the push and the issue. |
 | Two runs at once | The second one stops at the lock. |
-| `main` moved meanwhile | The commit goes on top, never forced. If the data itself changed on `main`, the run stops and tries again the next day. |
+| `main` moved meanwhile | GitHub refuses the push, it is never forced. The next day checks the same data against the new `main`. |
 
 So the timer ticks daily from the 3rd, and `refresh.py` stops at once when the month is done. A plain monthly timer would count a killed run as done.
 
-In January and February the ridership may fail with "too little data": İBB's new yearly file has too few days then. It closes itself.
+In January and February the ridership may fail: İBB's new yearly file has too few days then. It is asked daily until it has enough.
 
 ## Install, on the PC
 
@@ -60,6 +67,9 @@ Needs `bwrap`, `git`, Node.js under `~/.nvm` and `gh` in `~/bin`, logged in. Fro
 ```bash
 install -D -m 644 -t ~/.local/lib/dolumu-refresh refresh/refresh.py refresh/guard.mjs
 install -D -m 644 -t ~/.local/lib/dolumu-refresh/scripts frontend/scripts/build-*.mjs
+install -d -m 700 ~/.config/dolumu-push
+ssh-keygen -q -t ed25519 -N '' -C dolumu-refresh -f ~/.config/dolumu-push/id_ed25519
+~/bin/gh repo deploy-key add ~/.config/dolumu-push/id_ed25519.pub -R farukkamcici/doluMu --title dolumu-refresh --allow-write
 install -m 644 refresh/systemd/dolumu-refresh.* ~/.config/systemd/user/
 mkdir -p -m 700 ~/.local/state/dolumu-refresh
 systemctl --user daemon-reload
@@ -67,21 +77,20 @@ systemctl --user start --no-block dolumu-refresh.service && journalctl --user -f
 systemctl --user enable --now dolumu-refresh.timer
 ```
 
-Never give `StateDirectory=` the name of a folder in `~/.config`, such as one that holds a key: on the first start systemd 254 and newer
-links the state folder to that folder. It happened with the feed. This unit has no folder there, and `mkdir` makes the state folder first.
+The key folder is not called `dolumu-refresh`: when `StateDirectory=` has the name of a folder in `~/.config`, systemd 254 and newer links
+the state folder to it on the first start. GitHub removes the deploy key when the `gh` login that added it is revoked.
 
-The key is the PC's own `gh` login, read-only in the publish step. It can write to all of Faruk's repos; a token for this repo
-only (contents and issues) would be narrower.
-
-Undo: `systemctl --user disable --now dolumu-refresh.timer; systemctl --user stop dolumu-refresh.service`. Bad data: revert the commit.
+Undo: `systemctl --user disable --now dolumu-refresh.timer; systemctl --user stop dolumu-refresh.service`, and delete the deploy
+key (`gh repo deploy-key list`). Bad data: revert the commit.
 
 ## Watching it
 
-`~/.local/state/dolumu-refresh/state.json` names the last month done. The unit is failed only when nothing could be published:
-`journalctl --user -u dolumu-refresh.service`. To run it again in the same month, delete `state.json` and start the service.
+`~/.local/state/dolumu-refresh/state.json` names the last month done, the first day of each failure and the issue. The unit is failed only
+when GitHub could not be reached or refused: `journalctl --user -u dolumu-refresh.service`. To run it again in the same month, delete
+`state.json` and start the service.
 
 ```bash
 python3 -I refresh/refresh.py "$(mktemp -d)" --dry-run      # fetch and check, publish nothing, no key
-python3 -m unittest discover -s refresh/test                # offline tests
+python3 -m unittest discover -s refresh/test                # offline
 node --test refresh/test/*.test.mjs
 ```
