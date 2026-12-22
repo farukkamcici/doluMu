@@ -1,9 +1,9 @@
 {
  "metadata": {
-  "generated_at": "2026-10-03T07:41:37.474Z",
+  "generated_at": "2026-12-22T05:15:27.727Z",
   "source": "Metro İstanbul MetroMobile V2 (GetLines, GetStations, GetDirectionsByLineIdAndStationId)",
-  "total_lines": 18,
-  "total_stations": 248
+  "total_lines": 19,
+  "total_stations": 257
  },
  "lines": {
   "M1A": {
@@ -12,7 +12,7 @@
    "description": "Yenikapı-Atatürk Havalimanı Metro Hattı",
    "description_en": "Yenikapi-Ataturk Airport Metro Line",
    "color": "#ee3124",
-   "first_time": "00:35",
+   "first_time": "05:50",
    "last_time": "00:00",
    "is_active": true,
    "stations": [
@@ -857,8 +857,8 @@
    "description": "Yenikapı-Seyrantepe-Hacıosman Metro Hattı",
    "description_en": "Yenikapi-Seyrantepe-Haciosman Metro Line",
    "color": "#009944",
-   "first_time": "00:20",
-   "last_time": "23:59",
+   "first_time": "05:57",
+   "last_time": "00:00",
    "is_active": true,
    "stations": [
     {
@@ -1837,7 +1837,7 @@
    "description": "Kadıköy-Sabiha Gökçen Havalimanı Metro Hattı",
    "description_en": "Kadikoy-Sabiha Gokcen Airport Metro Line",
    "color": "#e91e76",
-   "first_time": "00:30",
+   "first_time": "06:00",
    "last_time": "23:59",
    "is_active": true,
    "stations": [
@@ -2462,8 +2462,8 @@
    "description": "Üsküdar-Sultanbeyli Metro Hattı",
    "description_en": "Uskudar-Sultanbeyli Metro Line",
    "color": "#683064",
-   "first_time": "00:14",
-   "last_time": "00:04",
+   "first_time": "06:00",
+   "last_time": "00:02",
    "is_active": true,
    "stations": [
     {
@@ -3034,7 +3034,10 @@
      "name": "VEYSELKARANI",
      "description": "Veysel Karani",
      "order": 22,
-     "coordinates": null,
+     "coordinates": {
+      "lat": 40.968939552053584,
+      "lng": 29.23989114213614
+     },
      "accessibility": {
       "elevator": false,
       "escalator": false,
@@ -3058,7 +3061,10 @@
      "name": "HASANPASA",
      "description": "Hasanpaşa",
      "order": 23,
-     "coordinates": null,
+     "coordinates": {
+      "lat": 40.96948807524096,
+      "lng": 29.251435313404187
+     },
      "accessibility": {
       "elevator": false,
       "escalator": false,
@@ -3082,7 +3088,10 @@
      "name": "SULTANBEYLI",
      "description": "Sultanbeyli",
      "order": 24,
-     "coordinates": null,
+     "coordinates": {
+      "lat": 40.96611319093958,
+      "lng": 29.272341410851705
+     },
      "accessibility": {
       "elevator": false,
       "escalator": false,
@@ -3105,7 +3114,7 @@
    "description": "Levent-Boğaziçi Ü. | Hisarüstü Metro Hattı",
    "description_en": "Levent-Bogazici U. | Hisarustu Metro Line",
    "color": "#caa977",
-   "first_time": "00:30",
+   "first_time": "06:00",
    "last_time": "00:00",
    "is_active": true,
    "stations": [
@@ -3218,7 +3227,7 @@
    "description_en": "Yildiz-Mahmutbey Metro Line",
    "color": "#f89aba",
    "first_time": "06:00",
-   "last_time": "00:30",
+   "last_time": "00:25",
    "is_active": true,
    "stations": [
     {
@@ -3680,7 +3689,7 @@
    "description": "Bostancı-Parseller Metro Hattı",
    "description_en": "Bostanci-Parseller Metro Line",
    "color": "#447abe",
-   "first_time": "06:05",
+   "first_time": "06:00",
    "last_time": "00:00",
    "is_active": true,
    "stations": [
@@ -4406,6 +4415,253 @@
       {
        "id": 106,
        "name": "Olimpiyat->Ataköy"
+      }
+     ]
+    }
+   ]
+  },
+  "M12": {
+   "id": 21,
+   "name": "M12",
+   "description": "60. Yıl Parkı-Kazım Karabekir Metro Hattı",
+   "description_en": "60. Yil Parki-Kazim Karabekir Metro Line",
+   "color": "#c1d32f",
+   "first_time": "06:00",
+   "last_time": "00:00",
+   "is_active": true,
+   "stations": [
+    {
+     "id": 257,
+     "name": "60.YIL PARKI",
+     "description": "60.Yıl Parkı",
+     "order": 1,
+     "coordinates": {
+      "lat": 40.969788,
+      "lng": 29.056844
+     },
+     "accessibility": {
+      "elevator": false,
+      "escalator": false,
+      "wc": true,
+      "babyRoom": true,
+      "masjid": false
+     },
+     "directions": [
+      {
+       "id": 114,
+       "name": "60.Yıl Parkı->Kazım Karabekir İstasyonu"
+      }
+     ]
+    },
+    {
+     "id": 258,
+     "name": "TUTUNCU MEHMET EFENDI",
+     "description": "Tütüncü Mehmet Efendi",
+     "order": 2,
+     "coordinates": {
+      "lat": 40.969829,
+      "lng": 29.059034
+     },
+     "accessibility": {
+      "elevator": false,
+      "escalator": false,
+      "wc": true,
+      "babyRoom": true,
+      "masjid": false
+     },
+     "directions": [
+      {
+       "id": 114,
+       "name": "60.Yıl Parkı->Kazım Karabekir İstasyonu"
+      },
+      {
+       "id": 115,
+       "name": "Kazım Karabekir İstasyonu->60.Yıl Parkı"
+      }
+     ]
+    },
+    {
+     "id": 259,
+     "name": "SAHRAYI CEDIT ISTASYONU",
+     "description": "Sahrayıcedit",
+     "order": 3,
+     "coordinates": {
+      "lat": 40.980111,
+      "lng": 29.077151
+     },
+     "accessibility": {
+      "elevator": false,
+      "escalator": false,
+      "wc": true,
+      "babyRoom": true,
+      "masjid": false
+     },
+     "directions": [
+      {
+       "id": 114,
+       "name": "60.Yıl Parkı->Kazım Karabekir İstasyonu"
+      },
+      {
+       "id": 115,
+       "name": "Kazım Karabekir İstasyonu->60.Yıl Parkı"
+      }
+     ]
+    },
+    {
+     "id": 260,
+     "name": "YENISAHRA ISTASYONU",
+     "description": "Yenisahra",
+     "order": 4,
+     "coordinates": {
+      "lat": 40.984646,
+      "lng": 29.08971
+     },
+     "accessibility": {
+      "elevator": false,
+      "escalator": false,
+      "wc": true,
+      "babyRoom": true,
+      "masjid": false
+     },
+     "directions": [
+      {
+       "id": 114,
+       "name": "60.Yıl Parkı->Kazım Karabekir İstasyonu"
+      },
+      {
+       "id": 115,
+       "name": "Kazım Karabekir İstasyonu->60.Yıl Parkı"
+      }
+     ]
+    },
+    {
+     "id": 261,
+     "name": "ATASEHIR ISTASYONU",
+     "description": "Ataşehir",
+     "order": 5,
+     "coordinates": {
+      "lat": 40.990935,
+      "lng": 29.104165
+     },
+     "accessibility": {
+      "elevator": false,
+      "escalator": false,
+      "wc": true,
+      "babyRoom": true,
+      "masjid": false
+     },
+     "directions": [
+      {
+       "id": 114,
+       "name": "60.Yıl Parkı->Kazım Karabekir İstasyonu"
+      },
+      {
+       "id": 115,
+       "name": "Kazım Karabekir İstasyonu->60.Yıl Parkı"
+      }
+     ]
+    },
+    {
+     "id": 262,
+     "name": "FINANS MERKEZI ISTASYONU",
+     "description": "Finans Merkezi",
+     "order": 6,
+     "coordinates": {
+      "lat": 41.000635,
+      "lng": 29.111482
+     },
+     "accessibility": {
+      "elevator": false,
+      "escalator": false,
+      "wc": true,
+      "babyRoom": true,
+      "masjid": false
+     },
+     "directions": [
+      {
+       "id": 114,
+       "name": "60.Yıl Parkı->Kazım Karabekir İstasyonu"
+      },
+      {
+       "id": 115,
+       "name": "Kazım Karabekir İstasyonu->60.Yıl Parkı"
+      }
+     ]
+    },
+    {
+     "id": 263,
+     "name": "SITE ISTASYONU",
+     "description": "Site",
+     "order": 7,
+     "coordinates": {
+      "lat": 41.010406,
+      "lng": 29.118765
+     },
+     "accessibility": {
+      "elevator": false,
+      "escalator": false,
+      "wc": true,
+      "babyRoom": true,
+      "masjid": false
+     },
+     "directions": [
+      {
+       "id": 114,
+       "name": "60.Yıl Parkı->Kazım Karabekir İstasyonu"
+      },
+      {
+       "id": 115,
+       "name": "Kazım Karabekir İstasyonu->60.Yıl Parkı"
+      }
+     ]
+    },
+    {
+     "id": 265,
+     "name": "CARSI ISTASYONU",
+     "description": "Çarşı",
+     "order": 9,
+     "coordinates": {
+      "lat": 41.028626,
+      "lng": 29.097857
+     },
+     "accessibility": {
+      "elevator": false,
+      "escalator": false,
+      "wc": true,
+      "babyRoom": true,
+      "masjid": false
+     },
+     "directions": [
+      {
+       "id": 114,
+       "name": "60.Yıl Parkı->Kazım Karabekir İstasyonu"
+      },
+      {
+       "id": 115,
+       "name": "Kazım Karabekir İstasyonu->60.Yıl Parkı"
+      }
+     ]
+    },
+    {
+     "id": 267,
+     "name": "KAZIM KARABEKIR ISTASYONU",
+     "description": "Kazım Karabekir",
+     "order": 11,
+     "coordinates": {
+      "lat": 41.04532,
+      "lng": 29.098946
+     },
+     "accessibility": {
+      "elevator": false,
+      "escalator": false,
+      "wc": true,
+      "babyRoom": true,
+      "masjid": false
+     },
+     "directions": [
+      {
+       "id": 115,
+       "name": "Kazım Karabekir İstasyonu->60.Yıl Parkı"
       }
      ]
     }
@@ -5266,7 +5522,7 @@
    "description": "Kadıköy-Moda Tramvay Hattı",
    "description_en": "Kadikoy-Moda Tram Line",
    "color": "#a86528",
-   "first_time": "08:30",
+   "first_time": "07:10",
    "last_time": "21:00",
    "is_active": true,
    "stations": [
