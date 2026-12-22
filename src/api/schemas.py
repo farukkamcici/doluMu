@@ -202,8 +202,10 @@ class TimeTableResponse(MetroAPIResponse):
 
 class MetroStationAccessibility(BaseModel):
     """Normalized accessibility flags for frontend."""
-    elevator_count: int = 0
-    escalator_count: int = 0
+    has_elevator: bool
+    has_escalator: bool
+    elevator_count: Optional[int] = Field(None, description="0 or null: the number is not known")
+    escalator_count: Optional[int] = Field(None, description="0 or null: the number is not known")
     has_baby_room: bool = False
     has_wc: bool = False
     has_masjid: bool = False
@@ -220,7 +222,7 @@ class MetroStationInfo(BaseModel):
     description: Optional[str] = None
     order: int
     functional_code: Optional[str] = None
-    coordinates: MetroStationCoordinates
+    coordinates: Optional[MetroStationCoordinates] = None
     accessibility: MetroStationAccessibility
     directions: Optional[List[dict]] = None
 
@@ -229,6 +231,7 @@ class MetroLineStationsResponse(BaseModel):
     """Backend response for station list requests."""
     line_code: str
     line_id: int
+    updated_at: Optional[str] = Field(None, description="When the stored stations were read from Metro Istanbul")
     stations: List[MetroStationInfo]
 
 

@@ -651,6 +651,17 @@ replacements = {
 
 ---
 
+#### `GET /api/metro/lines/{line_code}/stations`
+
+**Description**: Ordered stations of one line, from the stored topology (refreshed monthly), never a live request:
+İBB does not answer the server's foreign address.
+
+- `updated_at`: when the stations were read from Metro İstanbul
+- `accessibility.has_elevator` / `has_escalator`; `elevator_count` / `escalator_count` are 0 or `null` (the number is not known)
+- `coordinates` is `null` when unknown; 404 for an unknown line, 503 when no stations are stored for it
+
+---
+
 #### `POST /api/metro/schedule`
 
 **Description**: Get train schedule for a station/direction
