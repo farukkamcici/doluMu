@@ -3,7 +3,7 @@ import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { ChevronRight } from 'lucide-react';
 import { Link } from '@/i18n/routing';
 import { EmailLink, LegalBlock, LegalPage } from '@/components/legal/LegalPage';
-import { CONTACT_EMAIL } from '@/lib/app';
+import { CONTACT_EMAIL, studioPage } from '@/lib/app';
 
 type Props = { params: Promise<{ locale: string }> };
 type Question = { q: string; a: string };
@@ -43,9 +43,9 @@ export default async function SupportPage({ params }: Props) {
         ))}
       </LegalBlock>
       <div className="px-4 sm:px-5">
-        <Link href="/privacy" className="text-sm font-medium underline underline-offset-4">
+        <a href={studioPage('privacy', locale)} className="text-sm font-medium underline underline-offset-4">
           {t('privacy')}
-        </Link>
+        </a>
       </div>
     </LegalPage>
   );

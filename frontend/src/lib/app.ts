@@ -7,3 +7,9 @@ export const SITE_URL = site.url;
 
 /** Shown on the privacy and support pages (App Store requires a working contact on both). */
 export const CONTACT_EMAIL = 'kamcicistudio@gmail.com';
+
+/** The studio's DoluMu page, the one place for the privacy policy and support. */
+const STUDIO_URL = 'https://kamcici-studio.github.io/dolumu';
+
+export const studioPage = (page: 'privacy' | 'support', locale: string) =>
+  `${STUDIO_URL}/${locale === 'tr' ? 'tr/' : ''}${page}/`;

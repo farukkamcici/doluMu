@@ -32,7 +32,6 @@ from ..schemas import (
     StationDistanceResponse,
     MetroLineStationsResponse,
     MetroStationAccessibility,
-    MetroStationCoordinates,
     MetroStationInfo
 )
 from ..services.metro_service import metro_service
@@ -52,9 +51,6 @@ METRO_API_BASE = "https://api.ibb.gov.tr/MetroIstanbul/api/MetroMobile/V2"
 
 # Travel Duration: 24 hours (static infrastructure data)
 _duration_cache = TTLCache(maxsize=1000, ttl=86400)
-
-# Station listings: 1 hour (semi-static data)
-_station_cache = TTLCache(maxsize=200, ttl=3600)
 
 
 # ============================================================================
@@ -176,74 +172,49 @@ async def get_line_coordinates(line_code: str):
     summary="Get ordered station list for a metro line",
     response_model=MetroLineStationsResponse,
     description="""
-    Fetches live station data for a metro line directly from Metro Istanbul's `GetStationById` endpoint.
-    Returns ordered stations with coordinates, accessibility flags, and direction metadata.
-    Results are cached for 1 hour per line.
+    Ordered stations of a line with coordinates, facilities and directions, from the stored topology
+    (metro_topology.json, refreshed monthly); `updated_at` says when it was read from Metro Istanbul.
+    The topology knows whether a station has lifts and escalators, not how many: a count is 0 or null (unknown).
     """
 )
-async def get_line_stations_live(line_code: str):
+async def get_line_stations(line_code: str):
+    # Not asked live: İBB does not answer foreign addresses, so on the server every line waited 10 s for a 502.
     line_data = metro_service.get_line(line_code)
     if not line_data:
         raise HTTPException(status_code=404, detail=f"Metro line '{line_code}' not found")
 
-    line_id = line_data.get('id')
-    cache_key = line_id
-
-    if line_id in _station_cache:
-        return _station_cache[line_id]
-
-    url = f"{METRO_API_BASE}/GetStationById/{line_id}"
-    try:
-        response = metro_api_client.get(url, timeout=10)
-        response.raise_for_status()
-        payload = response.json()
-    except Exception as exc:
-        logger.error(f"Metro station fetch failed for {line_code}: {exc}")
-        raise HTTPException(status_code=502, detail="Failed to fetch metro stations from Metro Istanbul API")
-
-    if not payload.get('Success'):
-        logger.error(f"Metro station payload unsuccessful for {line_code}: {payload.get('Error')}")
-        raise HTTPException(status_code=502, detail="Metro Istanbul API returned an error for stations request")
-
-    topology_stations = {s.get('id'): s for s in metro_service.get_stations(line_code)}
+    stored = sorted(metro_service.get_stations(line_code), key=lambda s: s['order'])
+    if not stored:
+        logger.error("No stored stations for metro line %s", line_code)
+        raise HTTPException(status_code=503, detail=f"No station data stored for metro line '{line_code}'")
 
     stations: List[MetroStationInfo] = []
-    for station in sorted(payload.get('Data', []), key=lambda s: s.get('Order', 0)):
-        detail = station.get('DetailInfo') or {}
-        try:
-            lat = float(detail.get('Latitude'))
-            lng = float(detail.get('Longitude'))
-        except (TypeError, ValueError):
-            lat = None
-            lng = None
-
-        topo_station = topology_stations.get(station.get('Id'))
-        station_info = MetroStationInfo(
-            id=station.get('Id'),
-            name=station.get('Name'),
-            description=station.get('Description'),
-            order=station.get('Order', 0),
-            functional_code=station.get('FunctionalCode'),
-            coordinates=MetroStationCoordinates(lat=lat or 0.0, lng=lng or 0.0),
+    for station in stored:
+        facilities = station['accessibility']
+        stations.append(MetroStationInfo(
+            id=station['id'],
+            name=station['name'],
+            description=station.get('description'),
+            order=station['order'],
+            coordinates=station.get('coordinates'),
             accessibility=MetroStationAccessibility(
-                elevator_count=int(detail.get('Lift') or 0),
-                escalator_count=int(detail.get('Escolator') or 0),
-                has_baby_room=bool(detail.get('BabyRoom')),
-                has_wc=bool(detail.get('WC')),
-                has_masjid=bool(detail.get('Masjid'))
+                has_elevator=facilities['elevator'],
+                has_escalator=facilities['escalator'],
+                elevator_count=None if facilities['elevator'] else 0,
+                escalator_count=None if facilities['escalator'] else 0,
+                has_baby_room=facilities['babyRoom'],
+                has_wc=facilities['wc'],
+                has_masjid=facilities['masjid']
             ),
-            directions=topo_station.get('directions') if topo_station else None
-        )
-        stations.append(station_info)
+            directions=station.get('directions')
+        ))
 
-    response_payload = MetroLineStationsResponse(
+    return MetroLineStationsResponse(
         line_code=line_code,
-        line_id=line_id,
+        line_id=line_data['id'],
+        updated_at=metro_service.get_topology().get('metadata', {}).get('generated_at'),
         stations=stations
     )
-
-    _station_cache[cache_key] = response_payload
-    return response_payload
 
 
 @router.get(
