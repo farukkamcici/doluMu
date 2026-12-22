@@ -30,6 +30,9 @@
 - On the server: `/opt/dolumu/live-web` (compose project `dolumu-live-web`, 256 MB / 0.5 CPU cap), outside Dokploy.
   Traefik routes `PathPrefix(/live/)` of the API domain to it; everything else still goes to the API.
   The mobile app API (repo `dolumu-mobile`, `apps/api`) runs the same way in `/opt/dolumu/app-api` under `/app/`.
+- What the pages mainly show (crowd board, city context, status, bus lines, stops) comes from that app API since
+  December 2026: `next.config.js` rewrites `/api/app/*` to it, because only it gets fresh İBB data. So deploy the app API
+  before a website change that needs a new field. `/api/live/*` remains for fares, car parks, departures and the bus registry.
 - Cache: in memory, stale-while-revalidate; after a failed refresh the next try waits 30 s.
 - **İBB blocks non-Turkish IPs** (since 2026-10-22; the server, Vercel and other foreign hosts time out). If
   `IBB_PROXY_URL` is set in `/opt/dolumu/live-web/egress.conf` (an HTTP forward proxy on a Turkish line),

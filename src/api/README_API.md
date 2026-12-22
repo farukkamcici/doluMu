@@ -319,8 +319,7 @@ return {hour: FALLBACK_WEATHER_DATA for hour in range(24)}
 |-----------|-----|-----------|
 | Topology (static) | In-memory (forever) | Loaded at startup, rarely changes |
 | Station list | 1 hour | Semi-static infrastructure data |
-| Train schedules | Database cache | Daily prefetch + 2-day stale tolerance |
-| Travel duration | 24 hours | Static infrastructure (doesn't change daily) |
+| Train schedules | Database cache | Newest stored one, any age |
 
 **Metro Schedule Cache Architecture**:
 
@@ -664,7 +663,8 @@ replacements = {
 
 #### `POST /api/metro/schedule`
 
-**Description**: Get train schedule for a station/direction
+**Description**: Newest stored timetable of a station/direction, any age, its day in `ValidFor`. Never a live request.
+404 for an unknown pair, 503 when nothing is stored.
 
 **Request Body**:
 ```json
@@ -846,10 +846,9 @@ Failed pairs → Retry job (every 30 minutes)
 
 API Request (/metro/schedule)
     ↓
-Check Database Cache
-    ├─ Fresh cache (today) → Return
-    ├─ Stale cache (yesterday) → Return with warning
-    └─ No cache → Fetch from API + store
+Newest stored timetable of the pair
+    ├─ Found (any age) → Return with `ValidFor`
+    └─ None → 503 at once
 ```
 
 ---
@@ -1293,7 +1292,7 @@ GET /v1/forecast?latitude=41.0082&longitude=28.9784
 2. **GetStationBetweenTime** (POST)
    - Calculates travel duration between stations
    - Returns: List of intermediate stations with travel times
-   - Used for: "X minutes to destination" feature
+   - Not used: the server gets no answer and nothing is stored
 
 3. **GetStationById** (GET)
    - Fetches station metadata (coordinates, accessibility)

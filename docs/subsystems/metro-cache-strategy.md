@@ -217,7 +217,7 @@ console.log(`Cache: ${stats.entries} entries, ${stats.sizeKB} KB`);
 
 - **Persistent cache**: Postgres table `metro_schedules` stores raw Metro API payloads per `(station_id, direction_id, valid_for)` with metadata (line code, fetch status, error message).
 - **Cron jobs**: `metro_schedule_prefetch` seeds the table daily at 03:15 (Europe/Istanbul). `metro_schedule_retry` automatically reruns every 30 minutes for pairs that previously failed until they succeed or hit the attempt cap. Entries older than five days are deleted after each run.
-- **API fallback**: `/metro/schedule` responds from the cache first, then attempts a live fetch and stores the result. If the upstream request fails it falls back to the latest stored day (up to 7 days old) so the UI keeps working without exposing errors to users.
+- **API fallback**: `/metro/schedule` answers only from the table: the newest stored timetable of any age, with its day in `ValidFor`; 503 when nothing is stored. It never asks Metro İstanbul, which does not answer the server.
 - **Admin controls**: New endpoints (`/admin/metro/cache/status`, `/admin/metro/cache/refresh`, `/admin/metro/cache/cleanup`) power the admin panel, enabling operators to monitor freshness, view pending pairs, trigger manual refreshes (all or per station) and purge historical rows on demand.
 
 ---
