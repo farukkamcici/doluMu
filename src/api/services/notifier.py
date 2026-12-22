@@ -27,6 +27,11 @@ APP_API = os.getenv("APP_API_URL", "https://dolumu-api.vercel.app").rstrip("/")
 EXPO_PUSH = "https://exp.host/--/api/v2/push/send"
 RATE_LIMIT = timedelta(hours=1)
 DEVICE_TTL = timedelta(days=90)
+# Live data can be missing for hours or weeks, and what changed meanwhile is old news. So data that is further than
+# this from the last data is only stored, not announced. Both are times of the data: missed checks do not matter.
+# The feed renews the disruptions every 2 minutes and the outage lists every 6, so a few failures in a row are fine.
+STATUS_GAP = timedelta(minutes=15)
+STATION_GAP = timedelta(minutes=30)
 
 TEXT = {
     "tr": {
@@ -179,6 +184,30 @@ def _save_state(db: Session, key: str, value: dict) -> None:
         db.add(NotifyState(key=key, value=value))
 
 
+def _time(value) -> Optional[datetime]:
+    """A received or stored time. None: missing (the app API has no outage lists right now), broken or without a zone."""
+    try:
+        at = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except (AttributeError, TypeError, ValueError):
+        return None
+    return at if at.tzinfo else None
+
+
+def _usable(answer, name: str, *fields: str) -> bool:
+    """Whether the list is there (it may be empty) and every entry has these texts."""
+    rows = answer.get(name) if isinstance(answer, dict) else None
+    return isinstance(rows, list) and all(isinstance(r, dict) and all(isinstance(r.get(f), str) for f in fields) for r in rows)
+
+
+def _is_news(times: dict, key: str, fetched_at, max_gap: timedelta) -> Optional[bool]:
+    """Whether to announce what changed since the last data (True) or only store it (False). None: nothing newer."""
+    data_at, last = _time(fetched_at), _time(times.get(key))
+    if data_at is None or (last is not None and data_at <= last):
+        return None
+    times[key] = data_at.isoformat()
+    return last is not None and data_at - last <= max_gap
+
+
 def check_status() -> int:
     db = SessionLocal()
     try:
@@ -186,11 +215,14 @@ def check_status() -> int:
             status = _app_api("/status")
         except Exception as exc:  # noqa: BLE001
             logger.warning("status unavailable: %s", exc)
-            return 0
-        current = {d["line"]: d["message"] for d in status.get("disruptions", [])}
-        previous = _state(db, "disruptions")
+            status = None  # the stations are still checked
+        usable = _usable(status, "disruptions", "line", "message")
+        current = {d["line"]: d["message"] for d in status["disruptions"]} if usable else {}
+        previous = _state(db, "disruptions") or {}
+        times = dict(_state(db, "data_times") or {})  # a copy: SQLAlchemy does not notice a change inside the value
         messages: List[Tuple[Device, str, str, str]] = []
-        if previous is not None:  # first run only records the baseline
+        news = _is_news(times, "status", status.get("fetchedAt"), STATUS_GAP) if usable else None
+        if news:
             for line, message in current.items():
                 if line not in previous:
                     messages += _for_subscribers(db, "line_disruption", line, lambda t: (t["disruption_title"].format(line=line), message), f"dolumu://line/{line}")
@@ -199,20 +231,25 @@ def check_status() -> int:
                     messages += _for_subscribers(
                         db, "line_disruption", line, lambda t: (t["resolved_title"].format(line=line), t["resolved_body"]), f"dolumu://line/{line}"
                     )
-        _save_state(db, "disruptions", current)
+        if news is not None:
+            _save_state(db, "disruptions", current)
 
         # Outages: compare per subscribed station (few stations, read through the app API).
         stations = [s for (s,) in db.query(Subscription.target).filter(Subscription.kind == "station_outage").distinct()]
-        seen = _state(db, "outages") or {}
+        seen = dict(_state(db, "outages") or {})
         for station_id in stations:
             try:
                 st = _app_api(f"/stations/{station_id}")
             except Exception:  # noqa: BLE001
                 continue
-            kinds = sorted(o["kind"] for o in st.get("outages", []))
-            before = seen.get(station_id)
-            if before is not None:
-                for kind in set(kinds) - set(before):
+            if not _usable(st, "outages", "kind") or not isinstance(st.get("name"), str):
+                continue
+            news = _is_news(times, f"station:{station_id}", st.get("fetchedAt"), STATION_GAP)
+            if news is None:
+                continue
+            kinds = sorted(o["kind"] for o in st["outages"])
+            if news:
+                for kind in set(kinds) - set(seen.get(station_id, [])):
                     messages += _for_subscribers(
                         db,
                         "station_outage",
@@ -222,6 +259,7 @@ def check_status() -> int:
                     )
             seen[station_id] = kinds
         _save_state(db, "outages", seen)
+        _save_state(db, "data_times", times)
         db.commit()
         return send(db, messages) if messages else 0
     finally:
