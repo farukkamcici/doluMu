@@ -27,6 +27,10 @@ APP_API = os.getenv("APP_API_URL", "https://dolumu-api.vercel.app").rstrip("/")
 EXPO_PUSH = "https://exp.host/--/api/v2/push/send"
 RATE_LIMIT = timedelta(hours=1)
 DEVICE_TTL = timedelta(days=90)
+# Live data can be missing for hours or weeks. What changed meanwhile is old news, so after a gap
+# the state is recorded silently for a while; the quiet time outlasts the CDN's copies from before.
+DATA_GAP = timedelta(minutes=30)
+QUIET = timedelta(minutes=15)
 
 TEXT = {
     "tr": {
@@ -179,6 +183,44 @@ def _save_state(db: Session, key: str, value: dict) -> None:
         db.add(NotifyState(key=key, value=value))
 
 
+def _time(value) -> Optional[datetime]:
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return parsed if parsed.tzinfo else None
+    except (AttributeError, ValueError):
+        return None
+
+
+def _quiet(db: Session, status: dict) -> Tuple[bool, bool]:
+    """(disruptions, outages): whether changes are only recorded, because the data was away.
+
+    The gap is measured between the times of the data (`fetchedAt`), so it is the same whether the
+    source, the app API or this job was down.
+    """
+    now = _now()
+    gate = _state(db, "status_gate") or {}
+    seen = min(_time(status.get("fetchedAt")) or now, now)
+    last = _time(gate.get("seen_at"))
+    quiet_until = _time(gate.get("quiet_until"))
+    outages_until = _time(gate.get("outages_quiet_until"))
+    # No time yet: the saved state is of unknown age. A time in the future: the clock was wrong.
+    if last is None or seen - last > DATA_GAP or last > now + QUIET:
+        quiet_until = now + QUIET
+        logger.info("Live status is back after a gap: recording silently until %s", quiet_until)
+        last = seen
+    if not status.get("equipment"):  # the outage lists are missing, not empty
+        outages_until = now + QUIET
+    # A quiet time further away than QUIET was also set by a wrong clock.
+    quiet_until, outages_until = (min(t, now + QUIET) if t else None for t in (quiet_until, outages_until))
+    _save_state(db, "status_gate", {
+        "seen_at": max(last, seen).isoformat(),
+        "quiet_until": quiet_until.isoformat() if quiet_until else None,
+        "outages_quiet_until": outages_until.isoformat() if outages_until else None,
+    })
+    quiet = quiet_until is not None and now < quiet_until
+    return quiet, quiet or (outages_until is not None and now < outages_until)
+
+
 def check_status() -> int:
     db = SessionLocal()
     try:
@@ -190,7 +232,8 @@ def check_status() -> int:
         current = {d["line"]: d["message"] for d in status.get("disruptions", [])}
         previous = _state(db, "disruptions")
         messages: List[Tuple[Device, str, str, str]] = []
-        if previous is not None:  # first run only records the baseline
+        quiet, outages_quiet = _quiet(db, status)
+        if previous is not None and not quiet:  # first run only records the baseline
             for line, message in current.items():
                 if line not in previous:
                     messages += _for_subscribers(db, "line_disruption", line, lambda t: (t["disruption_title"].format(line=line), message), f"dolumu://line/{line}")
@@ -202,7 +245,10 @@ def check_status() -> int:
         _save_state(db, "disruptions", current)
 
         # Outages: compare per subscribed station (few stations, read through the app API).
-        stations = [s for (s,) in db.query(Subscription.target).filter(Subscription.kind == "station_outage").distinct()]
+        # Without the lists every station looks repaired, so nothing is compared or recorded.
+        stations = []
+        if status.get("equipment"):
+            stations = [s for (s,) in db.query(Subscription.target).filter(Subscription.kind == "station_outage").distinct()]
         seen = _state(db, "outages") or {}
         for station_id in stations:
             try:
@@ -211,7 +257,7 @@ def check_status() -> int:
                 continue
             kinds = sorted(o["kind"] for o in st.get("outages", []))
             before = seen.get(station_id)
-            if before is not None:
+            if before is not None and not outages_quiet:
                 for kind in set(kinds) - set(before):
                     messages += _for_subscribers(
                         db,
