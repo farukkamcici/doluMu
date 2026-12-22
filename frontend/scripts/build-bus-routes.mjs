@@ -70,7 +70,7 @@ for (const f of features) {
   lines.set(code, entry);
 }
 
-// Sanity floor so a broken download never replaces good data (CI refreshes this monthly).
+// Sanity floor so a broken download never replaces good data (refreshed monthly, see refresh/README.md).
 if (lines.size < 600) throw new Error(`only ${lines.size} lines parsed; keeping the previous files`);
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });

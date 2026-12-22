@@ -1,0 +1,12 @@
+[Unit]
+Description=Monthly DoluMu data refresh: from the 3rd on, until it worked once
+
+[Timer]
+# Every day, but refresh.py stops at once when this month is done. A plain monthly timer would count a run that was
+# killed or had no network as done and wait a month.
+OnCalendar=*-*-03..31 05:00:00
+Persistent=true
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

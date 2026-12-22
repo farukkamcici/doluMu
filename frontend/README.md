@@ -59,7 +59,7 @@ src/
 messages/{tr,en}.json  UI copy
 public/data/           metro_topology.json, marmaray_static_schedule.json (both also read by the backend),
                        marmaray_stations.json (OpenStreetMap, ODbL), bus_stops.json (scripts/build-bus-stops.mjs),
-                       bus_routes/*.json (scripts/build-bus-routes.mjs; refresh monthly)
+                       bus_routes/*.json (scripts/build-bus-routes.mjs; refreshed monthly, see ../refresh/README.md)
 ```
 
 ## Conventions

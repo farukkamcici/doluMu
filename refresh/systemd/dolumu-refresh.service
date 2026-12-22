@@ -1,0 +1,22 @@
+[Unit]
+Description=Refresh DoluMu's transit snapshots from İBB, once a month
+
+[Service]
+Type=oneshot
+StateDirectory=dolumu-refresh
+StateDirectoryMode=0700
+UMask=0077
+# refresh.py puts every step that touches the network or downloaded data into its own bubblewrap sandbox.
+ExecStart=/usr/bin/python3 -I %h/.local/lib/dolumu-refresh/refresh.py %S/dolumu-refresh
+# No listening socket can exist in here, whatever a script does. io_uring could go around the filter.
+SystemCallArchitectures=native
+SystemCallFilter=~bind listen accept accept4 io_uring_setup io_uring_enter io_uring_register
+SystemCallErrorNumber=EPERM
+NoNewPrivileges=yes
+TimeoutStartSec=3h
+# The route geometry is one JSON file of 257 MB. If Node runs out of memory, that source fails and the rest goes on.
+MemoryMax=5G
+OOMPolicy=continue
+TasksMax=128
+CPUQuota=100%
+Nice=10

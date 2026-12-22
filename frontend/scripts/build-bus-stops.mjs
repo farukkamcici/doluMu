@@ -90,7 +90,7 @@ const out = {
     .map(([code, s]) => [code, s.name, s.lat, s.lng, s.district, [...s.lines].sort().join(' '), flags.get(code) ?? 0])
     .sort((a, b) => a[0].localeCompare(b[0])),
 };
-// Sanity floor so an İETT outage never replaces good data (CI refreshes this monthly).
+// Sanity floor so an İETT outage never replaces good data (refreshed monthly, see refresh/README.md).
 if (out.stops.length < 10_000 || failed > lines.length * 0.1) {
   throw new Error(`${out.stops.length} stops, ${failed} lines failed; keeping the previous file`);
 }
