@@ -38,6 +38,7 @@ class NotifierTests(TestCase):
         self.up, self.age = True, timedelta(minutes=1)
         self.station_up, self.station_age = True, timedelta(minutes=1)
         self.sent = []
+        notifier._last_run_saved = False
         for target, name, value in (
             (notifier, "SessionLocal", self.session), (notifier, "_now", lambda: self.now),
             (notifier, "_app_api", self.app_api), (notifier, "send", self.send),
@@ -114,24 +115,73 @@ class NotifierTests(TestCase):
             self.assertEqual(self.run_for(30), [], missed)
             self.assertEqual(self.saved("outages"), {"taksim": ["lift"]})
 
-    def test_silent_until_the_data_is_newer_than_the_gap(self):
-        """The first answers after a gap can be copies from before or during it: what they lack is old news."""
-        for age_after_the_gap in (5, 3):  # the copy seen before the missed check, one fetched during the gap
-            for changed in ("lines", "broken"):
-                self.lines, self.broken = [], []
-                self.age = self.station_age = timedelta(minutes=1)
-                self.run_for(6)
-                self.up = False
+    def test_the_first_newer_data_after_a_gap_is_the_silent_baseline(self):
+        """A copy of the data seen before the gap is no baseline: what it lacks is old news."""
+        for changed in ("lines", "broken"):
+            self.lines, self.broken = [], []
+            self.age = self.station_age = timedelta(minutes=1)
+            self.run_for(6)
+            self.up = False
+            self.assertEqual(self.run_for(2), [])
+            self.up = True
+            for minutes in (5, 7):  # the copy seen before the missed check
+                self.age = self.station_age = timedelta(minutes=minutes)
                 self.assertEqual(self.run_for(2), [])
-                self.up = True
-                self.age = self.station_age = timedelta(minutes=age_after_the_gap)
-                self.assertEqual(self.run_for(2), [])
-                self.age = self.station_age = timedelta(minutes=1)
-                setattr(self, changed, ["M7"] if changed == "lines" else ["lift"])  # it began in the gap
-                self.assertEqual(self.run_for(6), [], (age_after_the_gap, changed))
-                self.lines, self.broken = self.lines + ["M2"], self.broken + ["escalator"]
-                self.assertEqual(self.run_for(2), ["M2 hattında aksama", "Taksim: yürüyen merdiven arızalı"])
-                self.now += timedelta(hours=2)  # past the hourly limit
+            self.age = self.station_age = timedelta(minutes=1)
+            setattr(self, changed, ["M7"] if changed == "lines" else ["lift"])  # it began in the gap
+            self.assertEqual(self.run_for(6), [], changed)
+            self.lines, self.broken = self.lines + ["M2"], self.broken + ["escalator"]
+            self.assertEqual(self.run_for(2), ["M2 hattında aksama", "Taksim: yürüyen merdiven arızalı"])
+            self.now += timedelta(hours=2)  # past the hourly limit
+
+    def test_newer_data_is_the_baseline_even_if_it_was_fetched_during_the_gap(self):
+        self.settle()
+        self.up = False
+        self.run_for(2)
+        self.up, self.age, self.station_age = True, timedelta(minutes=3), timedelta(minutes=3)
+        self.lines, self.broken = ["M1"], ["lift"]
+        self.assertEqual(self.run_for(2), [])
+        self.age = self.station_age = timedelta(minutes=1)
+        self.lines, self.broken = ["M1", "M7"], ["escalator", "lift"]
+        self.assertEqual(self.run_for(2), ["M7 hattında aksama", "Taksim: yürüyen merdiven arızalı"])
+
+    def test_every_third_check_missed(self):
+        self.settle()
+        for cycle in range(5):
+            self.up = False
+            self.assertEqual(self.run_for(2), [])
+            self.up, self.lines, self.broken = True, ["M1"], ["lift"]  # began in the gap
+            self.assertEqual(self.run_for(2), [], cycle)
+            self.lines, self.broken = ["M1", "M7"], ["escalator", "lift"]
+            self.assertEqual(self.run_for(2), ["M7 hattında aksama", "Taksim: yürüyen merdiven arızalı"], cycle)
+            self.lines, self.broken = [], []
+            self.now += timedelta(hours=2)  # past the hourly limit
+            self.run_for(4)
+
+    def test_every_third_check_of_a_station_missed(self):
+        self.settle()
+        for cycle in range(5):
+            self.station_up = False
+            self.assertEqual(self.run_for(2), [])
+            self.station_up, self.broken = True, ["lift"]
+            self.assertEqual(self.run_for(2), [], cycle)
+            self.broken = ["escalator", "lift"]
+            self.assertEqual(self.run_for(2), ["Taksim: yürüyen merdiven arızalı"], cycle)
+            self.broken = []
+            self.now += timedelta(hours=2)
+            self.run_for(4)
+
+    def test_a_restart_or_a_crashed_check_is_a_gap(self):
+        self.settle()
+        notifier._last_run_saved = False  # as in a new process
+        self.lines, self.broken = ["M1"], ["lift"]
+        self.assertEqual(self.run_for(4), [])
+        with patch.object(notifier, "_save_state", side_effect=RuntimeError), self.assertRaises(RuntimeError):
+            self.run_for(2)
+        self.lines = ["M1", "M2"]
+        self.assertEqual(self.run_for(4), [])
+        self.lines = ["M1", "M2", "M7"]
+        self.assertEqual(self.run_for(2), ["M7 hattında aksama"])
 
     def test_a_station_stays_silent_until_its_own_data_is_newer(self):
         self.settle()
@@ -146,13 +196,13 @@ class NotifierTests(TestCase):
         self.broken = ["escalator", "lift"]
         self.assertEqual(self.run_for(2), ["Taksim: yürüyen merdiven arızalı"])
 
-    def test_old_data_after_an_outage_is_not_a_successful_check(self):
+    def test_old_data_after_an_outage_is_a_baseline_and_what_follows_much_later_too(self):
         self.settle()
         self.up = False
         self.run_for(40)
         self.up, self.age, self.lines = True, timedelta(minutes=20), ["M1"]
         self.assertEqual(self.run_for(10), [])
-        self.assertEqual(self.saved("disruptions"), {})
+        self.assertEqual(self.saved("disruptions"), {"M1": "x"})
         self.age, self.lines = timedelta(minutes=1), ["M1", "M2"]
         self.assertEqual(self.run_for(10), [])
         self.lines = ["M1"]
@@ -179,8 +229,7 @@ class NotifierTests(TestCase):
 
     def test_a_station_has_its_own_gap(self):
         self.settle()
-        for name, away, back in (("station_up", False, True), ("station_age", None, timedelta(minutes=1)),
-                                 ("station_age", timedelta(minutes=16), timedelta(minutes=1))):
+        for name, away, back in (("station_up", False, True), ("station_age", None, timedelta(minutes=1))):
             self.lines, self.broken = [], []
             self.run_for(4)
             setattr(self, name, away)
@@ -191,6 +240,14 @@ class NotifierTests(TestCase):
             self.assertEqual(self.run_for(10), [])
             self.assertEqual(self.saved("outages"), {"taksim": ["lift"]})
             self.now += timedelta(hours=2)  # past the hourly limit
+
+    def test_a_slow_list_without_a_missed_check_is_no_gap(self):
+        self.settle()
+        for minutes in (3, 5, 7, 9, 11):  # one fetch of the six-minute list failed
+            self.station_age = timedelta(minutes=minutes)
+            self.assertEqual(self.run_for(2), [])
+        self.station_age, self.broken = timedelta(minutes=1), ["lift"]
+        self.assertEqual(self.run_for(2), ["Taksim: asansör arızalı"])
 
     def test_old_disruptions_do_not_hold_up_the_stations(self):
         self.settle()

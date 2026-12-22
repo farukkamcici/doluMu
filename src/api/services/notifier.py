@@ -27,13 +27,14 @@ APP_API = os.getenv("APP_API_URL", "https://dolumu-api.vercel.app").rstrip("/")
 EXPO_PUSH = "https://exp.host/--/api/v2/push/send"
 RATE_LIMIT = timedelta(hours=1)
 DEVICE_TTL = timedelta(days=90)
-# Live data can be missing for hours or weeks, and what changed meanwhile is old news. So a change is
-# only sent when the check before it succeeded too. After a gap answers are just stored, up to and including
-# the first one with data from after the gap: until then an answer can be a copy that misses what is old news.
-CHECK_EVERY = timedelta(minutes=2)  # as in scheduler.py
-MAX_GAP = CHECK_EVERY + timedelta(minutes=1)  # room for a slow run, not for a missed one
-# An answer with older data is no successful check. Outage lists are up to 9 minutes old in normal operation.
-MAX_AGE = timedelta(minutes=15)
+# Live data can be missing for hours or weeks, and what changed meanwhile is old news. So after a gap the first
+# newer data is only stored, as the baseline; every newer one after it is compared with the data before it.
+# A gap is a check that failed or was cut off, a restart, or this much time between two data. Outage lists are
+# fetched every 6 minutes, so 12 apart is one failed fetch. Only times of the data are compared, never the
+# time of the check: the first answers after a gap can be cached copies.
+MAX_GAP = timedelta(minutes=15)
+# False while a check runs, after one that crashed and in a new process: a check may have been missed.
+_last_run_saved = False
 
 TEXT = {
     "tr": {
@@ -194,47 +195,60 @@ def _time(value) -> Optional[datetime]:
         return None
 
 
+def _missed(times: dict, key: str) -> None:
+    """After a check that brought no data: the next newer data is a baseline."""
+    if key in times:
+        times[key] = {**times[key], "gap": True}
+
+
 def _changes_count(times: dict, key: str, answer: dict) -> Optional[bool]:
     """Whether what changed in this answer is news. None: the answer is not to be used at all.
 
-    `times` holds, per thing that is checked, when the last successful check was and how old its data was.
+    `times` holds, per thing that is checked, the time of its last data and whether a gap came after it.
     """
     now = _now()
     data_at = _time(answer.get("fetchedAt"))
-    if data_at is None or not timedelta(0) <= now - data_at <= MAX_AGE:
+    if data_at is None:
+        _missed(times, key)
+        return None
+    if data_at > now:  # a wrong clock
         return None
     last = times.get(key) or {}
-    last_check, last_data = _time(last.get("checked_at")), _time(last.get("data_at"))
-    gap_end = _time(last.get("gap_end"))  # there until data from after the gap has been stored
-    # Never checked, or a time in the future: the clock was wrong then, and the times say nothing.
-    if last_check is None or last_data is None or last_check > now:
-        gap_end = now
-    elif data_at < last_data:  # an old copy from the CDN
+    last_data = _time(last.get("data_at"))
+    if last_data is not None and last_data > now:  # the clock was wrong then: the time says nothing
+        last_data = None
+    if last_data is not None and data_at <= last_data:  # a cached copy
         return None
-    elif now - last_check > MAX_GAP:
-        gap_end = now
-    times[key] = {"checked_at": now.isoformat(), "data_at": data_at.isoformat()}
-    if gap_end is not None and data_at <= gap_end:
-        times[key]["gap_end"] = gap_end.isoformat()
-    return gap_end is None
+    times[key] = {"data_at": data_at.isoformat(), "gap": False}
+    return last_data is not None and not last.get("gap", True) and data_at - last_data <= MAX_GAP
 
 
 def check_status() -> int:
+    global _last_run_saved
+    last_run_saved, _last_run_saved = _last_run_saved, False
     db = SessionLocal()
     try:
+        # Copies: SQLAlchemy does not notice a change inside the loaded value.
+        times = dict(_state(db, "check_times") or {})
+        if not last_run_saved:
+            for key in times:
+                _missed(times, key)
         try:
             status = _app_api("/status")
         except Exception as exc:  # noqa: BLE001
             logger.warning("status unavailable: %s", exc)
+            for key in times:  # the stations are not checked either
+                _missed(times, key)
+            _save_state(db, "check_times", times)
+            db.commit()
+            _last_run_saved = True
             return 0
         current = {d["line"]: d["message"] for d in status.get("disruptions", [])}
         previous = _state(db, "disruptions")
         messages: List[Tuple[Device, str, str, str]] = []
-        # Copies: SQLAlchemy does not notice a change inside the loaded value.
-        times = dict(_state(db, "check_times") or {})
         news = _changes_count(times, "status", status)
         if news is None:
-            logger.info("disruptions not used: the data is old, older than the last or without a time")
+            logger.info("disruptions not used: the data is no newer than the last or has no usable time")
         elif previous is not None and news:
             for line, message in current.items():
                 if line not in previous:
@@ -255,6 +269,7 @@ def check_status() -> int:
             try:
                 st = _app_api(f"/stations/{station_id}")
             except Exception:  # noqa: BLE001
+                _missed(times, f"station:{station_id}")
                 continue
             news = _changes_count(times, f"station:{station_id}", st)
             if news is None:
@@ -274,6 +289,7 @@ def check_status() -> int:
         _save_state(db, "outages", seen)
         _save_state(db, "check_times", times)
         db.commit()
+        _last_run_saved = True
         return send(db, messages) if messages else 0
     finally:
         db.close()
