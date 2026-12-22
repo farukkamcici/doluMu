@@ -19,18 +19,18 @@ Free, no account, in Turkish and English.
 ## How the data flows
 
 ```
-  Istanbul's public data          PC in Istanbul             Server                     Reader
-  disruptions, traffic,     ──►   fetches on a timer,  ──►   app API keeps the    ──►   iOS app
-  faults, bus lines, stops        sends outwards only        last good answers          website
+  Istanbul's public data          Fetch job                  Server                     Reader
+  disruptions, traffic,     ──►   reads the city's     ──►   app API keeps the    ──►   iOS app
+  faults, bus lines, stops        open data                  last good answers          website
                                                                   ▲
   weather forecast, calendar ───────────────────────►   engine: forecasts, once a night
 ```
 
-- **The PC in Istanbul fetches.** The city's servers do not answer connections from abroad, so a small job in Istanbul reads
-  a fixed list of public answers. It only opens connections; nothing can reach it.
-- **The server keeps.** It checks each answer and stores the last good one, so a page does not wait for them.
+- **A job fetches.** The city's servers do not answer connections from abroad, so a small job inside Türkiye reads a fixed
+  list of public answers and passes them on.
+- **The server keeps.** It checks each answer and stores the last good one, so a page does not wait for the city's servers.
   Forecasts are computed once a night for every line and hour, and read from Postgres.
-- **App and website read.** One small answer per screen. Next bus arrivals come from İETT when a stop is opened.
+- **App and website read.** They read these small stored answers. Next bus arrivals come from İETT when a stop is opened.
 
 ## The forecast
 
@@ -58,10 +58,10 @@ Measured in December 2026 on the same machine, before and after, as a mid-range 
 | Line page: crowd level visible | 4.5 s | 3.5 s |
 | First stop answer after a server start* | 5.3 s | 1.4 s |
 
-\* On a test machine at half a processor, like the server.
+\* The app API alone, on a test machine limited to half a processor, with a stub in place of İETT: İETT's own answer time is not in it.
 
-What brought it: one stored answer per screen instead of many calls that waited for the city's servers, no font preloads, the
-map after the text, and a name lookup in the rail map that cost 464 ms and now costs 3.
+What brought it: stored answers instead of calls that waited for the city's servers, no font preloads, the map after the text,
+and a name lookup in the rail map that cost 464 ms and now costs 3.
 
 ## Built with
 
