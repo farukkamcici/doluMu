@@ -1,4 +1,4 @@
-import { RAIL_COLORS, foldForMatch } from './lines';
+import { RAIL_COLORS, foldForMatch, typedCode } from './lines';
 import type { MetroLine, MetroNetwork, MetroStation } from './live/types';
 import type { Topology } from './topology';
 
@@ -93,6 +93,11 @@ export function missingRailLines(metro: MetroNetwork | undefined, q: string, sho
   return searchList(metro?.lines ?? NO_LINES)
     .filter((l) => (l.foldedCode.startsWith(q) || (q.length >= 3 && l.foldedName.includes(q))) && !seen.has(forecastCode(l.code)))
     .map(({ code, name }) => ({ code, name }));
+}
+
+/** The rail line (or Metrobüs) whose code is exactly `typed` (see typedCode). */
+export function railLineByCode(metro: MetroNetwork | undefined, typed: string): RailMatch | undefined {
+  return searchList(metro?.lines ?? NO_LINES).find((l) => typedCode(l.code) === typed);
 }
 
 /** The bundled snapshot in the live API's shape, used when Metro İstanbul is unreachable. */

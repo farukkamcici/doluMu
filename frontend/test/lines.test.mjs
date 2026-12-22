@@ -36,31 +36,42 @@ const M12 = { M12: '60. Yıl Parkı – Kazım Karabekir Metro Hattı' };
 const M1A = 'Yenikapı – Atatürk Havalimanı Metro Hattı';
 const M1B = 'Yenikapı – Kirazlı Metro Hattı';
 
-// [query, the API's answer, the lines main shows for it, the rail lines main misses (code: name)]
+// [query, the API's answer, the lines main shows for it, the rail lines main misses (code: name), the line whose code is
+// exactly the query, spaces aside: it comes first, everything else keeps its order]
 const TABLE = [
-  ['M1A', 'M1A M1B 29M1 EM1 HM1 KM10', 'M1A M1B 29M1 EM1 HM1 KM10', M12],
-  ['M1B', 'M1A M1B 29M1 EM1 HM1 KM10', 'M1A M1B 29M1 EM1 HM1 KM10', M12],
-  ['3', '3 300 300B 30B 30D 31', '3 300 300B 30D 31 34 34A 34B 3X', {}],
-  ['34', '34 34A 34B 134', '34 34A 34B 134', {}],
-  ['M12', 'KM12 TM12 UM12', 'KM12 TM12 UM12', M12],
-  ['m 2', 'M2 29M2 EM2 KM20', 'M2 29M2 EM2 KM20', {}],
-  ['m2', 'M2 29M2 EM2 KM20', 'M2 29M2 EM2 KM20', {}],
+  ['M1A', 'M1A M1B 29M1 EM1 HM1 KM10', 'M1A M1B 29M1 EM1 HM1 KM10', M12, 'M1A'],
+  ['M1B', 'M1A M1B 29M1 EM1 HM1 KM10', 'M1A M1B 29M1 EM1 HM1 KM10', M12, 'M1B'],
+  ['3', '3 300 300B 30B 30D 31', '3 300 300B 30D 31 34 34A 34B 3X', {}, '3'],
+  ['34', '34 34A 34B 134', '34 34A 34B 134', {}, '34'],
+  ['M12', 'KM12 TM12 UM12', 'KM12 TM12 UM12', M12, 'M12'],
+  ['m 2', 'M2 29M2 EM2 KM20', 'M2 29M2 EM2 KM20', {}, 'M2'],
+  ['m2', 'M2 29M2 EM2 KM20', 'M2 29M2 EM2 KM20', {}, 'M2'],
+  ['m 12', 'KM12 TM12 UM12', 'KM12 TM12 UM12', {}, 'M12'],
+  ['m1 b', '', '', {}, 'M1B'],
+  ['3 x', '', '', {}, '3X'],
+  ['30 b', '30B', '', {}],
   ['mar', 'MARMARAY 131B 145', 'MARMARAY 131B 145', {}],
   ['kirazlı', '1 15C 92K M3', '1 15C 92K M3 3X', { M1B }],
   ['kır', '1 11K 146 14D', '1 11K 146 14D 3X', { M1B, M3: 'Bakırköy – Kayaşehir Metro Hattı', ...M12 }],
   ['Yenikapı', '146T 30D 31', '146T 30D 31', { M1A, M1B, M2: 'Yenikapı – Seyrantepe – Hacıosman Metro Hattı' }],
   ['Kazım Karabekir', '11K 14K MK49', '11K 14K MK49', M12],
 ];
-const apiAnswer = (codes) => codes.split(' ').map((code) => ({ line_name: code, transport_type_id: /^(M\d|MARMARAY)/.test(code) ? 2 : 1, line: names[code] ?? `ROUTE ${code}` }));
-const registry = [...new Set(TABLE.flatMap(([, api]) => api.split(' ')))].filter((code) => code !== '30B').map((code) => ({ code, name: `ROUTE ${code}` }));
+const list = (codes) => codes.split(' ').filter(Boolean);
+const apiAnswer = (codes) => list(codes).map((code) => ({ line_name: code, transport_type_id: /^(M\d|MARMARAY)/.test(code) ? 2 : 1, line: names[code] ?? `ROUTE ${code}` }));
+const registry = [...new Set(TABLE.flatMap(([, api]) => list(api)))].filter((code) => code !== '30B').map((code) => ({ code, name: `ROUTE ${code}` }));
 registry.push({ code: '3X', name: 'KİRAZLI-MECİDİYEKÖY' });
 
-for (const [query, api, before, added] of TABLE)
-  test(`${query}: the lines main showed, in its order, then the rail lines it missed`, () => {
+for (const [query, api, before, added, exact] of TABLE)
+  test(`${query}: the exact line, the lines main showed, in its order, then the rail lines it missed`, () => {
     const rows = searchRows(query, apiAnswer(api), registry, metro);
-    const old = before.split(' ');
-    assert.deepEqual(rows.map((r) => r.code), [...old, ...Object.keys(added)]);
-    assert.deepEqual(Object.fromEntries(rows.slice(old.length).map((r) => [r.code, r.subtitle])), added);
+    const old = list(before);
+    const rest = [...old, ...Object.keys(added)].filter((code) => code !== exact);
+    assert.deepEqual(rows.map((r) => r.code), exact ? [exact, ...rest] : rest);
+    for (const [code, name] of Object.entries(added)) assert.equal(rows.find((r) => r.code === code).subtitle, name);
     // Still under the API's name, not the network's.
     if (old.includes('M3')) assert.equal(rows.find((r) => r.code === 'M3').subtitle, 'KIRAZLI – BASAKSEHIR/METROKENT');
   });
+
+test('M1 without the network data: its two branches, not a third row', () => {
+  assert.deepEqual(searchRows('M1', apiAnswer('M1A M1B 29M1'), registry, undefined).map((r) => r.code), ['M1A', 'M1B', '29M1', 'M12']);
+});

@@ -56,16 +56,22 @@ export function readableOn(hex: string): '#000000' | '#FFFFFF' {
 const TR_LOWER: Record<string, string> = { I: 'ı', İ: 'i' };
 const FOLD: Record<string, string> = { ı: 'i', ğ: 'g', ü: 'u', ş: 's', ö: 'o', ç: 'c', â: 'a', î: 'i', û: 'u' };
 
-/** Query form the search API matches reliably: Turkish-aware lowercase folded to ASCII. */
-export function normalizeQuery(raw: string): string {
+function fold(raw: string): string {
   const lowered = raw
     .trim()
     .replace(/[Iİ]/g, (c) => TR_LOWER[c])
     .toLocaleLowerCase('tr-TR');
-  const folded = lowered.replace(/[ığüşöçâîû]/g, (c) => FOLD[c]);
-  // The API knows M1 (forecast stream), search splits it into M1A/M1B itself.
-  return folded.replace(/^m1[ab]$/, 'm1');
+  return lowered.replace(/[ığüşöçâîû]/g, (c) => FOLD[c]);
 }
+
+/** Query form the search API matches reliably: Turkish-aware lowercase folded to ASCII. */
+export function normalizeQuery(raw: string): string {
+  // The API knows M1 (forecast stream), search splits it into M1A/M1B itself.
+  return fold(raw).replace(/^m1[ab]$/, 'm1');
+}
+
+/** A line code as typed, for exact matches: spaces do not count ("m 2"), and M1A and M1B stay two lines. */
+export const typedCode = (raw: string) => fold(raw).replace(/\s+/g, '');
 
 /** Same folding for client-side matching/highlighting. */
 export const foldForMatch = (s: string) => normalizeQuery(s);
