@@ -8,11 +8,11 @@ import { Card } from '@/components/primitives/Card';
 import { Segmented } from '@/components/primitives/Segmented';
 import { Button } from '@/components/primitives/Button';
 import { Sheet } from '@/components/primitives/Sheet';
-import { Link, usePathname, useRouter } from '@/i18n/routing';
+import { usePathname, useRouter } from '@/i18n/routing';
 import { usePrefs } from '@/store/prefs';
 import { useMounted } from '@/hooks/useMounted';
 import { usePwaInstall } from '@/hooks/usePwaInstall';
-import { APP_VERSION } from '@/lib/app';
+import { APP_VERSION, studioPage } from '@/lib/app';
 import { ReportSheet } from './ReportSheet';
 
 export function SettingsScreen() {
@@ -93,8 +93,8 @@ export function SettingsScreen() {
             </span>
             <ChevronRight className="h-5 w-5 text-fg-subtle" />
           </button>
-          <LinkRow href="/support" label={t('supportPage')} />
-          <LinkRow href="/privacy" label={t('privacy')} />
+          <LinkRow href={studioPage('support', locale)} label={t('supportPage')} />
+          <LinkRow href={studioPage('privacy', locale)} label={t('privacy')} />
         </Group>
 
         <Group title={t('data')} description={t('dataDesc')}>
@@ -165,12 +165,12 @@ function Group({
   );
 }
 
-function LinkRow({ href, label }: { href: '/support' | '/privacy'; label: string }) {
+function LinkRow({ href, label }: { href: string; label: string }) {
   return (
-    <Link href={href} className="flex w-full items-center gap-3 px-4 py-3.5 transition-colors hover:bg-card-hover sm:px-5">
+    <a href={href} className="flex w-full items-center gap-3 px-4 py-3.5 transition-colors hover:bg-card-hover sm:px-5">
       <span className="min-w-0 flex-1 text-sm font-medium">{label}</span>
       <ChevronRight className="h-5 w-5 text-fg-subtle" />
-    </Link>
+    </a>
   );
 }
 
