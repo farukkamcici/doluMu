@@ -1,4 +1,4 @@
-// The website's live İBB data (/api/live/* on www.dolumu.app, rewritten here by next.config.js).
+// The website's live İBB data (/api/live/* on the website, rewritten here by next.config.js).
 // It runs on the Hetzner server next to the API instead of as Vercel functions; the loaders are
 // the website's own (frontend/src/lib/live), bundled in by esbuild.
 import { serve } from '@hono/node-server';

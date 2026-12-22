@@ -7,7 +7,8 @@ import { useRouter } from '@/i18n/routing';
 import { LineBadge } from '@/components/transit/LineBadge';
 import { Skeleton } from '@/components/primitives/Skeleton';
 import { useLine, useLineSearch } from '@/lib/queries';
-import { foldForMatch, isMetroTopologyLine, modeOf, POPULAR_LINES, routeLabel } from '@/lib/lines';
+import { foldForMatch, modeOf, POPULAR_LINES } from '@/lib/lines';
+import { searchRows, type SearchRow } from '@/lib/search';
 import { usePrefs } from '@/store/prefs';
 import { useMounted } from '@/hooks/useMounted';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
@@ -15,12 +16,6 @@ import { useLineName } from '@/hooks/useLineName';
 import { useNetwork } from '@/hooks/useNetwork';
 import { useBusRegistry, useBusStops } from '@/lib/live/client';
 import { cn } from '@/lib/utils';
-
-interface Row {
-  code: string;
-  typeId?: number;
-  subtitle?: string;
-}
 
 interface SearchDialogProps {
   open: boolean;
@@ -60,27 +55,11 @@ export function SearchDialog({ open, onOpenChange }: SearchDialogProps) {
     return busStops.data.filter((s) => foldForMatch(s.name).includes(q)).slice(0, 4);
   }, [debounced, busStops.data]);
 
-  const rows: Row[] = useMemo(() => {
-    if (searching) {
-      const live = registry.data ? new Map(registry.data.map((l) => [l.code, l])) : null;
-      const fromApi: Row[] = (search.data ?? [])
-        .filter((r) => r.transport_type_id !== 1 || !live || live.has(r.line_name))
-        .map((r) => ({
-          code: r.line_name,
-          typeId: r.transport_type_id,
-          subtitle: r.transport_type_id === 1 && live?.get(r.line_name)?.name ? routeLabel({ line: live.get(r.line_name)!.name }) : routeLabel(r),
-        }));
-      const seen = new Set(fromApi.map((r) => r.code));
-      const q = foldForMatch(debounced);
-      const extra: Row[] = (registry.data ?? [])
-        .filter((l) => !seen.has(l.code) && !isMetroTopologyLine(l.code) && (foldForMatch(l.code).startsWith(q) || (q.length >= 3 && foldForMatch(l.name).includes(q))))
-        .slice(0, 6)
-        .map((l) => ({ code: l.code, typeId: 1, subtitle: routeLabel({ line: l.name }) }));
-      return [...fromApi, ...extra];
-    }
+  const rows: SearchRow[] = useMemo(() => {
+    if (searching) return searchRows(debounced, search.data ?? [], registry.data, network.metro);
     const base = mounted && recents.length ? recents : POPULAR_LINES;
     return base.map((code) => ({ code }));
-  }, [searching, search.data, mounted, recents, registry.data, debounced]);
+  }, [searching, search.data, mounted, recents, registry.data, network.metro, debounced]);
 
   const setOpen = (next: boolean) => {
     if (!next) {
@@ -296,7 +275,7 @@ export function SearchDialog({ open, onOpenChange }: SearchDialogProps) {
 }
 
 /** Search results carry their metadata; suggestions/recents fetch it (cached for a day). */
-function RowContent({ row, query }: { row: Row; query: string }) {
+function RowContent({ row, query }: { row: SearchRow; query: string }) {
   const tm = useTranslations('modes');
   const meta = useLine(row.subtitle ? null : row.code);
   const typeId = row.typeId ?? meta.data?.transport_type_id;

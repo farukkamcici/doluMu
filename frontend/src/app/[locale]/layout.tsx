@@ -6,6 +6,7 @@ import { getMessages, getTranslations, setRequestLocale } from 'next-intl/server
 import { notFound } from 'next/navigation';
 import { Analytics } from '@vercel/analytics/react';
 import { locales } from '@/i18n/config';
+import { SITE_URL } from '@/lib/app';
 import Providers from '@/components/app/Providers';
 import '../globals.css';
 
@@ -27,6 +28,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const { locale } = await params;
   const t = await getTranslations({ locale, namespace: 'metadata' });
   return {
+    metadataBase: new URL(SITE_URL),
     title: { default: t('title'), template: '%s · DoluMu' },
     description: t('description'),
     applicationName: 'DoluMu',

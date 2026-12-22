@@ -1,10 +1,10 @@
-import { RAIL_COLORS } from './lines';
+import { RAIL_COLORS, foldForMatch } from './lines';
 import type { MetroLine, MetroNetwork, MetroStation } from './live/types';
 import type { Topology } from './topology';
 
 /** Lines shown on the network map and the "right now" board, grouped like station signage. */
 export const NETWORK_GROUPS: { id: 'metro' | 'tram' | 'regional' | 'cable'; codes: string[] }[] = [
-  { id: 'metro', codes: ['M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'M8', 'M9'] },
+  { id: 'metro', codes: ['M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'M8', 'M9', 'M12'] },
   { id: 'regional', codes: ['MARMARAY', '34'] },
   { id: 'tram', codes: ['T1', 'T3', 'T4', 'T5'] },
   { id: 'cable', codes: ['F1', 'F4', 'TF1', 'TF2'] },
@@ -58,6 +58,42 @@ export async function fetchMarmaray(): Promise<MarmarayStations> {
 }
 
 export const forecastCode = (metroCode: string) => (metroCode === 'M1A' || metroCode === 'M1B' ? 'M1' : metroCode);
+
+export interface RailMatch {
+  /** Line-page code: M1A and M1B are separate results, as in the search API. */
+  code: string;
+  /** Metro İstanbul's name; null when it has none (Marmaray, Metrobüs). */
+  name: string | null;
+}
+
+type SearchLine = RailMatch & { foldedCode: string; foldedName: string };
+
+/** Folded once per network snapshot: search runs on every key press, folding a name is its slow part. */
+const searchLists = new WeakMap<MetroLine[], SearchLine[]>();
+const NO_LINES: MetroLine[] = [];
+
+function searchList(lines: MetroLine[]) {
+  let list = searchLists.get(lines);
+  if (!list) {
+    const entry = (code: string, name: string | null): SearchLine => ({ code, name, foldedCode: foldForMatch(code), foldedName: foldForMatch(name ?? '') });
+    const known = new Set(lines.map((l) => forecastCode(l.code)));
+    list = [...lines.map((l) => entry(l.code, l.name)), ...NETWORK_CODES.filter((code) => !known.has(code)).map((code) => entry(code, null))];
+    searchLists.set(lines, list);
+  }
+  return list;
+}
+
+/**
+ * Rail lines (and Metrobüs) that match a folded query by code, or by name from three letters on, and are not among the
+ * results already `shown`. The forecast database behind the search API misses lines opened after 2024 (M12).
+ */
+export function missingRailLines(metro: MetroNetwork | undefined, q: string, shown: string[]): RailMatch[] {
+  if (!q) return [];
+  const seen = new Set(shown.map(forecastCode));
+  return searchList(metro?.lines ?? NO_LINES)
+    .filter((l) => (l.foldedCode.startsWith(q) || (q.length >= 3 && l.foldedName.includes(q))) && !seen.has(forecastCode(l.code)))
+    .map(({ code, name }) => ({ code, name }));
+}
 
 /** The bundled snapshot in the live API's shape, used when Metro İstanbul is unreachable. */
 export function topologyToNetwork(topology: Topology): MetroNetwork {
