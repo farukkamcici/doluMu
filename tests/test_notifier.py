@@ -114,6 +114,38 @@ class NotifierTests(TestCase):
             self.assertEqual(self.run_for(30), [], missed)
             self.assertEqual(self.saved("outages"), {"taksim": ["lift"]})
 
+    def test_silent_until_the_data_is_newer_than_the_gap(self):
+        """The first answers after a gap can be copies from before or during it: what they lack is old news."""
+        for age_after_the_gap in (5, 3):  # the copy seen before the missed check, one fetched during the gap
+            for changed in ("lines", "broken"):
+                self.lines, self.broken = [], []
+                self.age = self.station_age = timedelta(minutes=1)
+                self.run_for(6)
+                self.up = False
+                self.assertEqual(self.run_for(2), [])
+                self.up = True
+                self.age = self.station_age = timedelta(minutes=age_after_the_gap)
+                self.assertEqual(self.run_for(2), [])
+                self.age = self.station_age = timedelta(minutes=1)
+                setattr(self, changed, ["M7"] if changed == "lines" else ["lift"])  # it began in the gap
+                self.assertEqual(self.run_for(6), [], (age_after_the_gap, changed))
+                self.lines, self.broken = self.lines + ["M2"], self.broken + ["escalator"]
+                self.assertEqual(self.run_for(2), ["M2 hattında aksama", "Taksim: yürüyen merdiven arızalı"])
+                self.now += timedelta(hours=2)  # past the hourly limit
+
+    def test_a_station_stays_silent_until_its_own_data_is_newer(self):
+        self.settle()
+        self.station_up = False
+        self.run_for(2)
+        self.station_up = True
+        for minutes in (5, 7, 9):  # the same copy, checked again and again
+            self.station_age = timedelta(minutes=minutes)
+            self.assertEqual(self.run_for(2), [])
+        self.station_age, self.broken = timedelta(minutes=1), ["lift"]
+        self.assertEqual(self.run_for(6), [])
+        self.broken = ["escalator", "lift"]
+        self.assertEqual(self.run_for(2), ["Taksim: yürüyen merdiven arızalı"])
+
     def test_old_data_after_an_outage_is_not_a_successful_check(self):
         self.settle()
         self.up = False

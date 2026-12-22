@@ -28,7 +28,8 @@ EXPO_PUSH = "https://exp.host/--/api/v2/push/send"
 RATE_LIMIT = timedelta(hours=1)
 DEVICE_TTL = timedelta(days=90)
 # Live data can be missing for hours or weeks, and what changed meanwhile is old news. So a change is
-# only sent when the check before it succeeded too; after a gap the first good answer is just stored.
+# only sent when the check before it succeeded too. After a gap answers are just stored, up to and including
+# the first one with data from after the gap: until then an answer can be a copy that misses what is old news.
 CHECK_EVERY = timedelta(minutes=2)  # as in scheduler.py
 MAX_GAP = CHECK_EVERY + timedelta(minutes=1)  # room for a slow run, not for a missed one
 # An answer with older data is no successful check. Outage lists are up to 9 minutes old in normal operation.
@@ -204,12 +205,18 @@ def _changes_count(times: dict, key: str, answer: dict) -> Optional[bool]:
         return None
     last = times.get(key) or {}
     last_check, last_data = _time(last.get("checked_at")), _time(last.get("data_at"))
+    gap_end = _time(last.get("gap_end"))  # there until data from after the gap has been stored
     # Never checked, or a time in the future: the clock was wrong then, and the times say nothing.
-    known = last_check is not None and last_data is not None and last_check <= now
-    if known and data_at < last_data:  # an old copy from the CDN
+    if last_check is None or last_data is None or last_check > now:
+        gap_end = now
+    elif data_at < last_data:  # an old copy from the CDN
         return None
+    elif now - last_check > MAX_GAP:
+        gap_end = now
     times[key] = {"checked_at": now.isoformat(), "data_at": data_at.isoformat()}
-    return known and now - last_check <= MAX_GAP
+    if gap_end is not None and data_at <= gap_end:
+        times[key]["gap_end"] = gap_end.isoformat()
+    return gap_end is None
 
 
 def check_status() -> int:
