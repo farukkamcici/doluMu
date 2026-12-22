@@ -1,6 +1,8 @@
 'use client';
+import { useEffect, useState } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import type { HourState } from '@/lib/crowd';
+import { arrivalsCurrent } from './arrivals';
 import type {
   BusLineDetail,
   BusLineInfo,
@@ -143,14 +145,22 @@ export interface StopPage {
 }
 
 /** A stop with its lines, next buses and levels, soonest bus first; null when there is no such stop. */
-export const useStop = (code: string) =>
-  useQuery({
+export function useStop(code: string) {
+  const page = useQuery({
     queryKey: ['live', 'stop', code],
     queryFn: () => getOrNull<StopPage>(`/api/app/stops/${encodeURIComponent(code)}`),
     staleTime: 25_000,
     refetchInterval: 30_000,
     ...quiet,
+    refetchOnWindowFocus: true,
   });
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(Date.now()), 5_000);
+    return () => window.clearInterval(id);
+  }, []);
+  return { stop: page.data, failed: page.isError, arrivalsCurrent: arrivalsCurrent(page.dataUpdatedAt, page.isError, now) };
+}
 
 export const useParking = (enabled = true) =>
   useQuery({ queryKey: ['live', 'parking'], queryFn: () => get<ParkingLot[]>('/api/live/parking'), staleTime: 5 * MINUTE, enabled, ...unlikely });

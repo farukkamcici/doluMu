@@ -27,7 +27,7 @@ Barlow / Barlow Semi Condensed
 |---|---|
 | `/[locale]` | Home: network map with hour scrubber, search, favourites, "right now" board, nearby stations |
 | `/[locale]/line/[code]?dir=G\|D&day=today\|tomorrow` | Line: focused map, now + calm/avoid windows, hourly chart, departures, station strip, methodology |
-| `/[locale]/stop/[code]` | İETT stop: lines calling there, nearest live bus per line (in stops) |
+| `/[locale]/stop/[code]` | İETT stop: lines calling there, next arrival and crowd level per line |
 | `/[locale]/settings` | Language, theme, install, report a problem, about, local data |
 | `/api/live/*` | Server-side proxies to Metro İstanbul / İETT live services, CDN-cached (see DESIGN.md §7) |
 | `/[locale]/forecast` | Redirects home (v1 favourites page) |

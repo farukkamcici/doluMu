@@ -19,7 +19,7 @@ import { useIsDesktop } from '@/hooks/useIsDesktop';
 const UNKNOWN = 'Varış bilgisi yok · ';
 
 /** One line calling at the stop: destination, when the next bus gets here, and crowd level now. */
-function StopLineRow({ code, dir, name, towards, terminus, arrival, level }: StopPage['lines'][number]) {
+function StopLineRow({ code, dir, name, towards, terminus, arrival, level, current }: StopPage['lines'][number] & { current: boolean }) {
   const t = useTranslations();
   const plain = name.startsWith(UNKNOWN) ? name.slice(UNKNOWN.length) : name;
   return (
@@ -36,6 +36,8 @@ function StopLineRow({ code, dir, name, towards, terminus, arrival, level }: Sto
       <span className="flex w-24 shrink-0 flex-col items-end gap-1">
         {terminus ? (
           <span className="text-xs text-fg-subtle">{t('stop.terminus')}</span>
+        ) : !current ? (
+          <span className="text-xs text-fg-subtle">—</span>
         ) : !arrival ? (
           <span className="text-xs text-fg-subtle">{t('bus.noneComing')}</span>
         ) : arrival.minutes === null ? (
@@ -59,8 +61,7 @@ export function StopScreen({ code }: { code: string }) {
   const tl = useTranslations('line');
   const desktop = useIsDesktop();
   const network = useNetwork();
-  const page = useStop(code);
-  const stop = page.data;
+  const { stop, failed, arrivalsCurrent } = useStop(code);
 
   const asStation = useMemo<NetworkStation[]>(
     () => (stop ? [{ id: `stop-${stop.code}`, name: stop.name, lat: stop.lat, lng: stop.lng, lines: [], metroIds: [] }] : []),
@@ -129,10 +130,13 @@ export function StopScreen({ code }: { code: string }) {
 
         <section className="border-y border-line bg-card">
           <h2 className="eyebrow px-4 pb-1 pt-4 sm:px-5">{t('lines')}</h2>
+          {stop && !arrivalsCurrent ? (
+            <p role="status" className="px-4 pb-2 text-sm text-fg-muted sm:px-5">{t('arrivalsUnavailable')}</p>
+          ) : null}
           <div className="-mb-px flex flex-col">
           {stop
-            ? stop.lines.map((l) => <StopLineRow key={`${l.code}-${l.dir}`} {...l} />)
-            : page.isError
+            ? stop.lines.map((l) => <StopLineRow key={`${l.code}-${l.dir}`} {...l} current={arrivalsCurrent} />)
+            : failed
               ? <p className="px-4 py-3 text-sm text-fg-muted sm:px-5">{tl('loadError')}</p>
               : [0, 1, 2].map((i) => <Skeleton key={i} className="mx-4 my-3 h-10" />)}
           </div>
