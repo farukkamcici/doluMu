@@ -53,6 +53,7 @@ src/
     crowd.ts           relative crowd levels, quieter-hour suggestion, calm/peak windows
     network.ts         rail network + Metrobüs geometry, merged stations, nearest stations
     lines.ts           modes, official rail colours, search normalisation
+    search.ts          line results: search API order, then bus and rail lines it lacks
     live/              upstream clients (server), route payload types, client hooks
     time.ts            Europe/Istanbul clock helpers
   store/prefs.ts       favourites + recent lines (localStorage, v1-compatible key)

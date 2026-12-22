@@ -59,14 +59,40 @@ export async function fetchMarmaray(): Promise<MarmarayStations> {
 
 export const forecastCode = (metroCode: string) => (metroCode === 'M1A' || metroCode === 'M1B' ? 'M1' : metroCode);
 
-/** Rail lines (and Metrobüs) matching a folded query by code or name. Metro İstanbul's list counts too, so a new line is found before it is on the board. */
-export function findRailLines(metro: MetroNetwork | undefined, q: string): string[] {
+export interface RailMatch {
+  /** Line-page code: M1A and M1B are separate results, as in the search API. */
+  code: string;
+  /** Metro İstanbul's name; null when it has none (Marmaray, Metrobüs). */
+  name: string | null;
+}
+
+type SearchLine = RailMatch & { foldedCode: string; foldedName: string };
+
+/** Folded once per network snapshot: search runs on every key press, folding a name is its slow part. */
+const searchLists = new WeakMap<MetroLine[], SearchLine[]>();
+const NO_LINES: MetroLine[] = [];
+
+function searchList(lines: MetroLine[]) {
+  let list = searchLists.get(lines);
+  if (!list) {
+    const entry = (code: string, name: string | null): SearchLine => ({ code, name, foldedCode: foldForMatch(code), foldedName: foldForMatch(name ?? '') });
+    const known = new Set(lines.map((l) => forecastCode(l.code)));
+    list = [...lines.map((l) => entry(l.code, l.name)), ...NETWORK_CODES.filter((code) => !known.has(code)).map((code) => entry(code, null))];
+    searchLists.set(lines, list);
+  }
+  return list;
+}
+
+/**
+ * Rail lines (and Metrobüs) that match a folded query by code, or by name from three letters on, and are not among the
+ * results already `shown`. The forecast database behind the search API misses lines opened after 2024 (M12).
+ */
+export function missingRailLines(metro: MetroNetwork | undefined, q: string, shown: string[]): RailMatch[] {
   if (!q) return [];
-  const lines = metro?.lines ?? [];
-  return [...new Set([...NETWORK_CODES, ...lines.map((l) => forecastCode(l.code))])].filter((code) => {
-    const names = lines.filter((l) => forecastCode(l.code) === code).map((l) => foldForMatch(l.name));
-    return foldForMatch(code).startsWith(q) || (q.length >= 3 && names.some((name) => name.includes(q)));
-  });
+  const seen = new Set(shown.map(forecastCode));
+  return searchList(metro?.lines ?? NO_LINES)
+    .filter((l) => (l.foldedCode.startsWith(q) || (q.length >= 3 && l.foldedName.includes(q))) && !seen.has(forecastCode(l.code)))
+    .map(({ code, name }) => ({ code, name }));
 }
 
 /** The bundled snapshot in the live API's shape, used when Metro İstanbul is unreachable. */

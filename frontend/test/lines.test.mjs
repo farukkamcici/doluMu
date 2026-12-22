@@ -7,22 +7,60 @@ import { test } from 'node:test';
 // The app's imports leave out ".ts"; Node does not.
 registerHooks({ resolve: (name, context, next) => next(/^\.\.?\/[^.]+$/.test(name) ? `${name}.ts` : name, context) });
 const { RAIL_COLORS, foldForMatch } = await import('../src/lib/lines.ts');
-const { NETWORK_CODES, findRailLines, forecastCode, topologyToNetwork } = await import('../src/lib/network.ts');
+const { searchRows } = await import('../src/lib/search.ts');
+const { NETWORK_CODES, forecastCode, missingRailLines, topologyToNetwork } = await import('../src/lib/network.ts');
 
 const topology = JSON.parse(readFileSync(new URL('../public/data/metro_topology.json', import.meta.url), 'utf8'));
 const metro = topologyToNetwork(topology);
+const found = (network, query) => missingRailLines(network, foldForMatch(query), []).map((l) => l.code);
 
 for (const [code, line] of Object.entries(topology.lines))
   test(`${code} has its official colour, is on the board and is found`, () => {
     assert.equal(RAIL_COLORS[code], line.color.toUpperCase());
     assert.ok(NETWORK_CODES.includes(forecastCode(code)));
-    assert.ok(findRailLines(metro, foldForMatch(code)).includes(forecastCode(code)));
-    assert.ok(findRailLines(metro, foldForMatch(line.description)).includes(forecastCode(code)));
+    assert.ok(found(metro, code).includes(code));
+    assert.ok(found(metro, line.description).includes(code));
   });
 
 test('a line that is only in the data is found', () => {
   const lines = [...metro.lines, { ...metro.lines[0], code: 'M99', name: 'Yeni Hat' }];
-  assert.deepEqual(findRailLines({ ...metro, lines }, 'm99'), ['M99']);
-  assert.deepEqual(findRailLines({ ...metro, lines }, 'yeni hat'), ['M99']);
-  assert.deepEqual(findRailLines(undefined, 'm12'), ['M12']);
+  assert.deepEqual(found({ ...metro, lines }, 'm99'), ['M99']);
+  assert.deepEqual(found({ ...metro, lines }, 'yeni hat'), ['M99']);
+  assert.deepEqual(found(undefined, 'm12'), ['M12']);
 });
+
+// The search API's real answers of 22 December 2026 (bus lists shortened). İETT's registry knows every bus here except 30B;
+// the API lacks one, 3X, Kirazlı – Mecidiyeköy.
+const names = { M3: 'KIRAZLI-BASAKSEHIR/METROKENT', M2: 'YENIKAPI - HACIOSMAN', MARMARAY: 'HALKALI - GEBZE' };
+const M12 = { M12: '60. Yıl Parkı – Kazım Karabekir Metro Hattı' };
+const M1A = 'Yenikapı – Atatürk Havalimanı Metro Hattı';
+const M1B = 'Yenikapı – Kirazlı Metro Hattı';
+
+// [query, the API's answer, the lines main shows for it, the rail lines main misses (code: name)]
+const TABLE = [
+  ['M1A', 'M1A M1B 29M1 EM1 HM1 KM10', 'M1A M1B 29M1 EM1 HM1 KM10', M12],
+  ['M1B', 'M1A M1B 29M1 EM1 HM1 KM10', 'M1A M1B 29M1 EM1 HM1 KM10', M12],
+  ['3', '3 300 300B 30B 30D 31', '3 300 300B 30D 31 34 34A 34B 3X', {}],
+  ['34', '34 34A 34B 134', '34 34A 34B 134', {}],
+  ['M12', 'KM12 TM12 UM12', 'KM12 TM12 UM12', M12],
+  ['m 2', 'M2 29M2 EM2 KM20', 'M2 29M2 EM2 KM20', {}],
+  ['m2', 'M2 29M2 EM2 KM20', 'M2 29M2 EM2 KM20', {}],
+  ['mar', 'MARMARAY 131B 145', 'MARMARAY 131B 145', {}],
+  ['kirazlı', '1 15C 92K M3', '1 15C 92K M3 3X', { M1B }],
+  ['kır', '1 11K 146 14D', '1 11K 146 14D 3X', { M1B, M3: 'Bakırköy – Kayaşehir Metro Hattı', ...M12 }],
+  ['Yenikapı', '146T 30D 31', '146T 30D 31', { M1A, M1B, M2: 'Yenikapı – Seyrantepe – Hacıosman Metro Hattı' }],
+  ['Kazım Karabekir', '11K 14K MK49', '11K 14K MK49', M12],
+];
+const apiAnswer = (codes) => codes.split(' ').map((code) => ({ line_name: code, transport_type_id: /^(M\d|MARMARAY)/.test(code) ? 2 : 1, line: names[code] ?? `ROUTE ${code}` }));
+const registry = [...new Set(TABLE.flatMap(([, api]) => api.split(' ')))].filter((code) => code !== '30B').map((code) => ({ code, name: `ROUTE ${code}` }));
+registry.push({ code: '3X', name: 'KİRAZLI-MECİDİYEKÖY' });
+
+for (const [query, api, before, added] of TABLE)
+  test(`${query}: the lines main showed, in its order, then the rail lines it missed`, () => {
+    const rows = searchRows(query, apiAnswer(api), registry, metro);
+    const old = before.split(' ');
+    assert.deepEqual(rows.map((r) => r.code), [...old, ...Object.keys(added)]);
+    assert.deepEqual(Object.fromEntries(rows.slice(old.length).map((r) => [r.code, r.subtitle])), added);
+    // Still under the API's name, not the network's.
+    if (old.includes('M3')) assert.equal(rows.find((r) => r.code === 'M3').subtitle, 'KIRAZLI – BASAKSEHIR/METROKENT');
+  });
