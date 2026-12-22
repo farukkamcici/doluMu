@@ -4,7 +4,7 @@
 |---|---|---|
 | Website (Next.js) | Vercel | Every push to `main` (Vercel Git integration) |
 | API (FastAPI) + Postgres | Hetzner VPS, managed by **Dokploy** | Push to `main` that touches backend files → GitHub Action `Deploy API` → Dokploy webhook → `docker compose up --build` |
-| Static transit data | `frontend/public/data/` in git | Monthly GitHub Action `Refresh transit data` (also redeploys the API, which reads it) |
+| Static transit data | `frontend/public/data/` in git | Monthly timer on the PC in Istanbul → one commit on `main` ([`refresh/`](../../refresh/README.md)); ships the website and the API, which reads the data |
 | Live İBB data (`/api/live/*`) | Hetzner VPS, container `dolumu-live-web` | `live/deploy.sh` from a checkout (ships HEAD, builds on the server); the website rewrites `/api/live/*` to it |
 
 ## API server (since 2026-10-02)

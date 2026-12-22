@@ -2,7 +2,7 @@
 // İETT has no "lines at stop" service and its GTFS stop_times is truncated, so we ask the live
 // per-line stop list (DurakDetay_GYY_wYonAdi) for every line once and invert it.
 // Usage: node scripts/build-bus-stops.mjs   (≈800 requests, ~2 minutes)
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
@@ -69,15 +69,18 @@ async function worker() {
 await Promise.all(Array.from({ length: 8 }, worker));
 
 // Stop facilities (GetDurak_json, all stops in one call): bit 1 sheltered, 2 smart display,
-// 4 wheelchair accessible. Optional: the index is still useful without them.
-const flags = new Map();
+// 4 wheelchair accessible. A stop keeps the bits it had unless all three fields have a value we know.
+const FACILITIES = {
+  FIZIKI: new Map([['AÇIK', 0], ['KAPALI', 1], ['FULL KAPALI', 1]]),
+  AKILLI: new Map([['YOK', 0], ['VAR', 2]]),
+  ENGELLIKULLANIM: new Map([['Uygun Degil', 0], ['Uygun', 4]]),
+};
+const flags = new Map(JSON.parse(readFileSync(OUT, 'utf8')).stops.map((s) => [s[0], s[6]]));
 try {
   for (const d of JSON.parse(await soap('UlasimAnaVeri/HatDurakGuzergah.asmx', 'GetDurak_json', { DurakKodu: '' }))) {
-    const bits =
-      (/KAPALI/i.test(d.FIZIKI ?? '') ? 1 : 0) | (d.AKILLI === 'VAR' ? 2 : 0) | (/^Uygun$/i.test(d.ENGELLIKULLANIM ?? '') ? 4 : 0);
-    flags.set(String(d.SDURAKKODU), bits);
+    const bits = Object.entries(FACILITIES).map(([field, values]) => values.get(d[field]));
+    if (!bits.includes(undefined)) flags.set(String(d.SDURAKKODU), bits[0] | bits[1] | bits[2]);
   }
-  console.log(`${flags.size} stop facility records`);
 } catch (e) {
   console.warn(`stop facilities unavailable: ${e.message}`);
 }
@@ -90,7 +93,7 @@ const out = {
     .map(([code, s]) => [code, s.name, s.lat, s.lng, s.district, [...s.lines].sort().join(' '), flags.get(code) ?? 0])
     .sort((a, b) => a[0].localeCompare(b[0])),
 };
-// Sanity floor so an İETT outage never replaces good data (CI refreshes this monthly).
+// Sanity floor so an İETT outage never replaces good data (refreshed monthly, see refresh/README.md).
 if (out.stops.length < 10_000 || failed > lines.length * 0.1) {
   throw new Error(`${out.stops.length} stops, ${failed} lines failed; keeping the previous file`);
 }

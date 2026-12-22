@@ -54,7 +54,10 @@ for (const f of features) {
   if (String(p.DURUM) !== '1' || !f.geometry) continue;
   const code = String(p.HAT_KODU).trim();
   const parts = f.geometry.type === 'MultiLineString' ? f.geometry.coordinates : [f.geometry.coordinates];
-  const coords = parts.map((part) => simplify(part).map(([x, y]) => [Math.round(x * 1e5) / 1e5, Math.round(y * 1e5) / 1e5]));
+  const coords = parts
+    .map((part) => simplify(part).map(([x, y]) => [Math.round(x * 1e5) / 1e5, Math.round(y * 1e5) / 1e5]))
+    .filter((part) => new Set(part.map(String)).size > 1); // İETT has routes that are one point
+  if (!coords.length) continue;
   const id = String(p.GUZERGAH_KODU).trim();
   const entry = lines.get(code) ?? { code, name: String(p.HAT_ADI).trim(), variants: [] };
   entry.variants.push({
@@ -70,7 +73,7 @@ for (const f of features) {
   lines.set(code, entry);
 }
 
-// Sanity floor so a broken download never replaces good data (CI refreshes this monthly).
+// Sanity floor so a broken download never replaces good data (refreshed monthly, see refresh/README.md).
 if (lines.size < 600) throw new Error(`only ${lines.size} lines parsed; keeping the previous files`);
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });

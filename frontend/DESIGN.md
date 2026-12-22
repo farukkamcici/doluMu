@@ -117,9 +117,9 @@ nereye kadar gittiği yazılır.
 
 `public/data/bus_stops.json`, `scripts/build-bus-stops.mjs` ile üretilen durak → hat dizinidir
 (13 bin durak; İETT'nin GTFS `stop_times` dosyası 1.048.576 satırda kesik olduğu için canlı servisten
-türetildi). Statik dosyaların üçü de (`bus_stops`, `bus_routes`, `rail_ridership`)
-`.github/workflows/refresh-transit-data.yml` ile her ayın 3'ünde yeniden üretilir; betikler bozuk bir
-indirmeyle eski veriyi ezmez (alt sınır kontrolü), değişiklik varsa main'e commit atılır ve Vercel yayınlar.
+türetildi). Statik dosyalar (`bus_stops`, `bus_routes`, `metro_topology`, `rail_ridership`) her ayın 3'ünden
+itibaren İstanbul'daki PC'de yeniden üretilir (`refresh/README.md`); bozuk ya da eskisinden çok farklı bir indirme
+eski veriyi ezmez, değişiklik varsa main'e commit atılır ve Vercel yayınlar.
 
 **Sefer arşivi (backend).** `GetIettArsivGorev_json` bir günün tüm seferlerini verir (~55 bin satır, 20 MB:
 hat, depar, araç, planlanan/gerçek kalkış ve bitiş; durum `T` tamamlandı, `I` iptal). Backend her gece

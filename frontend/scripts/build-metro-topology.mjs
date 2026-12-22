@@ -35,6 +35,8 @@ const coord = (v) => {
 };
 
 const [lines, stations] = await Promise.all([call('GetLines'), call('GetStations')]);
+// The API sends M12 with an invisible character inside ("M\u200b12"); the name is a key everywhere.
+for (const line of lines) line.Name = line.Name.replace(/\p{Cf}/gu, '').trim();
 const previous = JSON.parse(readFileSync(OUT, 'utf8'));
 
 const out = { metadata: {}, lines: {} };
@@ -91,7 +93,7 @@ out.metadata = {
   total_stations: total,
 };
 console.log(`${out.metadata.total_lines} lines, ${total} stations, ${missingDirections} stations kept previous directions`);
-// Sanity floor so an outage never replaces good data (CI refreshes this monthly).
+// Sanity floor so an outage never replaces good data (refreshed monthly, see refresh/README.md).
 if (out.metadata.total_lines < 15 || total < 200) throw new Error('topology looks incomplete; keeping the previous file');
 writeFileSync(OUT, `${JSON.stringify(out, null, 1)}\n`);
 console.log(`wrote ${OUT}`);

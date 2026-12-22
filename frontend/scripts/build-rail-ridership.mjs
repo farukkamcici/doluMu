@@ -30,7 +30,7 @@ const csv = (await (await get(resource.r.url)).text()).replace(/^﻿/, '');
 
 const metroRaw = await (await get(METRO, 60_000)).json();
 const metroStations = (metroRaw.Data ?? metroRaw)
-  .map((s) => ({ id: s.Id, line: s.LineName, name: s.Description, lat: Number(s.DetailInfo?.Latitude), lng: Number(s.DetailInfo?.Longitude) }));
+  .map((s) => ({ id: s.Id, line: s.LineName?.replace(/\p{Cf}/gu, '').trim(), name: s.Description, lat: Number(s.DetailInfo?.Latitude), lng: Number(s.DetailInfo?.Longitude) }));
 const marmaray = JSON.parse(readFileSync(path.join(ROOT, 'public', 'data', 'marmaray_stations.json'), 'utf8')).stations;
 
 /** Locale-mangled coordinates: "289.920.277.777.778" → 28.9920277777778. */
