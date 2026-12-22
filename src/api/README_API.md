@@ -303,7 +303,7 @@ return {hour: FALLBACK_WEATHER_DATA for hour in range(24)}
 **Data Sources**:
 
 1. **Static Topology** (`public/data/metro_topology.json`):
-   - Metro lines (M1A, M1B, M2, M3, M4, M5, M6, M7, M8, M9, M11, F1, T1, T4, T5)
+   - Metro lines (M1A, M1B, M2, M3, M4, M5, M6, M7, M8, M9, M12, T1, T3, T4, T5, F1, F4, TF1, TF2)
    - Station coordinates (lat/lng)
    - Accessibility metadata (elevators, escalators, WC, baby room)
    - Direction mappings (each station → valid directions)
@@ -1347,7 +1347,8 @@ POSTGRES_PORT=5432
 POSTGRES_DB=ibb_transport
 
 # CORS (optional)
-CORS_ALLOW_ORIGINS=http://localhost:3000,https://dolumu.app
+# Replaces the defaults in src/api/cors.py: localhost:3000 and the website's address (frontend/public/data/site.json)
+CORS_ALLOW_ORIGINS=http://localhost:3000,https://ibb-transport.vercel.app
 
 # Weather API (optional)
 WEATHER_API_URL=https://api.open-meteo.com/v1/forecast

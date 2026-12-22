@@ -7,6 +7,7 @@ import { useRouter } from '@/i18n/routing';
 import { LineBadge } from '@/components/transit/LineBadge';
 import { Skeleton } from '@/components/primitives/Skeleton';
 import { useLine, useLineSearch } from '@/lib/queries';
+import { findRailLines } from '@/lib/network';
 import { foldForMatch, isMetroTopologyLine, modeOf, POPULAR_LINES, routeLabel } from '@/lib/lines';
 import { usePrefs } from '@/store/prefs';
 import { useMounted } from '@/hooks/useMounted';
@@ -70,17 +71,19 @@ export function SearchDialog({ open, onOpenChange }: SearchDialogProps) {
           typeId: r.transport_type_id,
           subtitle: r.transport_type_id === 1 && live?.get(r.line_name)?.name ? routeLabel({ line: live.get(r.line_name)!.name }) : routeLabel(r),
         }));
-      const seen = new Set(fromApi.map((r) => r.code));
       const q = foldForMatch(debounced);
+      // Rail from the network: the forecast database misses lines opened after 2024 (M12).
+      const rail: Row[] = findRailLines(network.metro, q).map((code) => fromApi.find((r) => r.code === code) ?? { code });
+      const seen = new Set([...rail, ...fromApi].map((r) => r.code));
       const extra: Row[] = (registry.data ?? [])
         .filter((l) => !seen.has(l.code) && !isMetroTopologyLine(l.code) && (foldForMatch(l.code).startsWith(q) || (q.length >= 3 && foldForMatch(l.name).includes(q))))
         .slice(0, 6)
         .map((l) => ({ code: l.code, typeId: 1, subtitle: routeLabel({ line: l.name }) }));
-      return [...fromApi, ...extra];
+      return [...rail, ...fromApi.filter((r) => !rail.includes(r)), ...extra];
     }
     const base = mounted && recents.length ? recents : POPULAR_LINES;
     return base.map((code) => ({ code }));
-  }, [searching, search.data, mounted, recents, registry.data, debounced]);
+  }, [searching, search.data, mounted, recents, registry.data, network.metro, debounced]);
 
   const setOpen = (next: boolean) => {
     if (!next) {

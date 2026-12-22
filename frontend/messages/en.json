@@ -338,12 +338,12 @@
   "legal": {
     "privacy": {
       "title": "Privacy policy",
-      "updated": "Last updated: 6 October 2026",
+      "updated": "Last updated: 22 December 2026",
       "sections": [
         {
           "title": "In short",
           "body": [
-            "DoluMu is an independent project offering hourly crowd forecasts and live line information for Istanbul public transport. This policy covers both the website (dolumu.app) and the iOS app.",
+            "DoluMu is an independent project offering hourly crowd forecasts and live line information for Istanbul public transport. This policy covers both the website ({site}) and the iOS app.",
             "There are no accounts; we never ask for your name, phone number or advertising identifier. We do not track you across apps or websites, show ads, or sell your data."
           ]
         },

@@ -18,7 +18,7 @@ export function isMetroTopologyLine(code: string) {
   return /^(M\d+[AB]?|T\d+|F\d+|TF\d+)$/.test(code);
 }
 
-/** Official line colours, copied from public/data/metro_topology.json (Metro İstanbul). */
+/** Official line colours, copied from public/data/metro_topology.json (Metro İstanbul's GetLines); test/lines.test.mjs compares them. */
 export const RAIL_COLORS: Record<string, string> = {
   F1: '#7C7358',
   F4: '#7C7358',
@@ -33,6 +33,7 @@ export const RAIL_COLORS: Record<string, string> = {
   M7: '#F89ABA',
   M8: '#447ABE',
   M9: '#F0E514',
+  M12: '#C1D32F',
   T1: '#004F7D',
   T3: '#A86528',
   T4: '#F47E46',

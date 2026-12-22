@@ -338,12 +338,12 @@
   "legal": {
     "privacy": {
       "title": "Gizlilik politikası",
-      "updated": "Son güncelleme: 6 Ekim 2026",
+      "updated": "Son güncelleme: 22 Aralık 2026",
       "sections": [
         {
           "title": "Kısaca",
           "body": [
-            "DoluMu, İstanbul toplu taşıması için saatlik kalabalık tahmini ve canlı hat bilgisi sunan bağımsız bir projedir. Bu politika hem web sitesini (dolumu.app) hem iOS uygulamasını kapsar.",
+            "DoluMu, İstanbul toplu taşıması için saatlik kalabalık tahmini ve canlı hat bilgisi sunan bağımsız bir projedir. Bu politika hem web sitesini ({site}) hem iOS uygulamasını kapsar.",
             "Hesap açılmaz; ad, telefon numarası ya da reklam kimliği istenmez. Sizi uygulamalar veya siteler arasında izlemeyiz, reklam göstermeyiz, verilerinizi satmayız."
           ]
         },

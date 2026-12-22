@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { getTranslations, setRequestLocale } from 'next-intl/server';
 import { EmailLink, LegalBlock, LegalPage } from '@/components/legal/LegalPage';
-import { CONTACT_EMAIL } from '@/lib/app';
+import { CONTACT_EMAIL, SITE_URL } from '@/lib/app';
 
 type Props = { params: Promise<{ locale: string }> };
 type Section = { title: string; body: string[] };
@@ -23,7 +23,7 @@ export default async function PrivacyPage({ params }: Props) {
       {sections.map((s) => (
         <LegalBlock key={s.title} title={s.title}>
           {s.body.map((p) => (
-            <p key={p}>{p}</p>
+            <p key={p}>{p.replace('{site}', new URL(SITE_URL).host)}</p>
           ))}
         </LegalBlock>
       ))}

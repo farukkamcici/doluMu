@@ -1,10 +1,10 @@
-import { RAIL_COLORS } from './lines';
+import { RAIL_COLORS, foldForMatch } from './lines';
 import type { MetroLine, MetroNetwork, MetroStation } from './live/types';
 import type { Topology } from './topology';
 
 /** Lines shown on the network map and the "right now" board, grouped like station signage. */
 export const NETWORK_GROUPS: { id: 'metro' | 'tram' | 'regional' | 'cable'; codes: string[] }[] = [
-  { id: 'metro', codes: ['M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'M8', 'M9'] },
+  { id: 'metro', codes: ['M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'M8', 'M9', 'M12'] },
   { id: 'regional', codes: ['MARMARAY', '34'] },
   { id: 'tram', codes: ['T1', 'T3', 'T4', 'T5'] },
   { id: 'cable', codes: ['F1', 'F4', 'TF1', 'TF2'] },
@@ -58,6 +58,16 @@ export async function fetchMarmaray(): Promise<MarmarayStations> {
 }
 
 export const forecastCode = (metroCode: string) => (metroCode === 'M1A' || metroCode === 'M1B' ? 'M1' : metroCode);
+
+/** Rail lines (and Metrobüs) matching a folded query by code or name. Metro İstanbul's list counts too, so a new line is found before it is on the board. */
+export function findRailLines(metro: MetroNetwork | undefined, q: string): string[] {
+  if (!q) return [];
+  const lines = metro?.lines ?? [];
+  return [...new Set([...NETWORK_CODES, ...lines.map((l) => forecastCode(l.code))])].filter((code) => {
+    const names = lines.filter((l) => forecastCode(l.code) === code).map((l) => foldForMatch(l.name));
+    return foldForMatch(code).startsWith(q) || (q.length >= 3 && names.some((name) => name.includes(q)));
+  });
+}
 
 /** The bundled snapshot in the live API's shape, used when Metro İstanbul is unreachable. */
 export function topologyToNetwork(topology: Topology): MetroNetwork {
