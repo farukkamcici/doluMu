@@ -39,7 +39,9 @@ class IettLineRegistry:
         self._codes: Optional[Set[str]] = None
         self._fetched_at = 0.0
         self._failed_at = 0.0
-        self._connect_timeout = False
+        # Until İETT has answered once it counts as unreachable: from abroad it never answers, and right after a
+        # start every bus page would wait up to a minute to find that out.
+        self._connect_timeout = True
         self._refresh_started: Optional[float] = None
         self._lock = threading.Lock()
 

@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 from .cors import allowed_origins
 from .db import SessionLocal
-from .routers import admin, forecast, lines, nowcast, reports, schedule, status, metro, traffic, capacity, bus_history, devices
+from .routers import admin, forecast, lines, nowcast, reports, schedule, status, metro, capacity, bus_history, devices
 from .services.store import FeatureStore
 from .services.capacity_store import CapacityStore
 from .services.iett_registry import iett_registry
@@ -106,7 +106,6 @@ app.include_router(reports.router, prefix="/api")
 app.include_router(schedule.router, prefix="/api")
 app.include_router(status.router, prefix="/api")
 app.include_router(metro.router, prefix="/api")  # Metro Istanbul integration
-app.include_router(traffic.router, prefix="/api")
 app.include_router(capacity.router, prefix="/api")
 app.include_router(bus_history.router, prefix="/api")
 app.include_router(devices.router, prefix="/api")
