@@ -27,14 +27,11 @@ APP_API = os.getenv("APP_API_URL", "https://dolumu-api.vercel.app").rstrip("/")
 EXPO_PUSH = "https://exp.host/--/api/v2/push/send"
 RATE_LIMIT = timedelta(hours=1)
 DEVICE_TTL = timedelta(days=90)
-# Live data can be missing for hours or weeks, and what changed meanwhile is old news. So after a gap the first
-# newer data is only stored, as the baseline; every newer one after it is compared with the data before it.
-# A gap is a check that failed or was cut off, a restart, or this much time between two data. Outage lists are
-# fetched every 6 minutes, so 12 apart is one failed fetch. Only times of the data are compared, never the
-# time of the check: the first answers after a gap can be cached copies.
-MAX_GAP = timedelta(minutes=15)
-# False while a check runs, after one that crashed and in a new process: a check may have been missed.
-_last_run_saved = False
+# Live data can be missing for hours or weeks, and what changed meanwhile is old news. So data that is further than
+# this from the last data is only stored, not announced. Both are times of the data: missed checks do not matter.
+# The feed renews the disruptions every 2 minutes and the outage lists every 6, so a few failures in a row are fine.
+STATUS_GAP = timedelta(minutes=15)
+STATION_GAP = timedelta(minutes=30)
 
 TEXT = {
     "tr": {
@@ -187,69 +184,32 @@ def _save_state(db: Session, key: str, value: dict) -> None:
         db.add(NotifyState(key=key, value=value))
 
 
-def _time(value) -> Optional[datetime]:
-    try:
-        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-        return parsed if parsed.tzinfo else None
-    except (AttributeError, ValueError):
+def _is_news(times: dict, key: str, fetched_at: Optional[str], max_gap: timedelta) -> Optional[bool]:
+    """Whether to announce what changed since the last data (True) or only store it (False). None: nothing newer."""
+    if not fetched_at:  # the app API has no outage lists right now
         return None
-
-
-def _missed(times: dict, key: str) -> None:
-    """After a check that brought no data: the next newer data is a baseline."""
-    if key in times:
-        times[key] = {**times[key], "gap": True}
-
-
-def _changes_count(times: dict, key: str, answer: dict) -> Optional[bool]:
-    """Whether what changed in this answer is news. None: the answer is not to be used at all.
-
-    `times` holds, per thing that is checked, the time of its last data and whether a gap came after it.
-    """
-    now = _now()
-    data_at = _time(answer.get("fetchedAt"))
-    if data_at is None:
-        _missed(times, key)
+    data_at = datetime.fromisoformat(fetched_at.replace("Z", "+00:00"))
+    last = datetime.fromisoformat(times[key]) if key in times else None
+    if last is not None and data_at <= last:
         return None
-    if data_at > now:  # a wrong clock
-        return None
-    last = times.get(key) or {}
-    last_data = _time(last.get("data_at"))
-    if last_data is not None and last_data > now:  # the clock was wrong then: the time says nothing
-        last_data = None
-    if last_data is not None and data_at <= last_data:  # a cached copy
-        return None
-    times[key] = {"data_at": data_at.isoformat(), "gap": False}
-    return last_data is not None and not last.get("gap", True) and data_at - last_data <= MAX_GAP
+    times[key] = data_at.isoformat()
+    return last is not None and data_at - last <= max_gap
 
 
 def check_status() -> int:
-    global _last_run_saved
-    last_run_saved, _last_run_saved = _last_run_saved, False
     db = SessionLocal()
     try:
-        # Copies: SQLAlchemy does not notice a change inside the loaded value.
-        times = dict(_state(db, "check_times") or {})
-        if not last_run_saved:
-            for key in times:
-                _missed(times, key)
         try:
             status = _app_api("/status")
         except Exception as exc:  # noqa: BLE001
             logger.warning("status unavailable: %s", exc)
-            for key in times:  # the stations are not checked either
-                _missed(times, key)
-            _save_state(db, "check_times", times)
-            db.commit()
-            _last_run_saved = True
             return 0
         current = {d["line"]: d["message"] for d in status.get("disruptions", [])}
-        previous = _state(db, "disruptions")
+        previous = _state(db, "disruptions") or {}
+        times = dict(_state(db, "data_times") or {})  # a copy: SQLAlchemy does not notice a change inside the value
         messages: List[Tuple[Device, str, str, str]] = []
-        news = _changes_count(times, "status", status)
-        if news is None:
-            logger.info("disruptions not used: the data is no newer than the last or has no usable time")
-        elif previous is not None and news:
+        news = _is_news(times, "status", status.get("fetchedAt"), STATUS_GAP)
+        if news:
             for line, message in current.items():
                 if line not in previous:
                     messages += _for_subscribers(db, "line_disruption", line, lambda t: (t["disruption_title"].format(line=line), message), f"dolumu://line/{line}")
@@ -262,22 +222,19 @@ def check_status() -> int:
             _save_state(db, "disruptions", current)
 
         # Outages: compare per subscribed station (few stations, read through the app API).
-        # Each has its own times: one can be unreachable, or without outage lists, while the rest goes on.
         stations = [s for (s,) in db.query(Subscription.target).filter(Subscription.kind == "station_outage").distinct()]
         seen = dict(_state(db, "outages") or {})
         for station_id in stations:
             try:
                 st = _app_api(f"/stations/{station_id}")
             except Exception:  # noqa: BLE001
-                _missed(times, f"station:{station_id}")
                 continue
-            news = _changes_count(times, f"station:{station_id}", st)
+            news = _is_news(times, f"station:{station_id}", st.get("fetchedAt"), STATION_GAP)
             if news is None:
                 continue
             kinds = sorted(o["kind"] for o in st.get("outages", []))
-            before = seen.get(station_id)
-            if before is not None and news:
-                for kind in set(kinds) - set(before):
+            if news:
+                for kind in set(kinds) - set(seen.get(station_id, [])):
                     messages += _for_subscribers(
                         db,
                         "station_outage",
@@ -287,9 +244,8 @@ def check_status() -> int:
                     )
             seen[station_id] = kinds
         _save_state(db, "outages", seen)
-        _save_state(db, "check_times", times)
+        _save_state(db, "data_times", times)
         db.commit()
-        _last_run_saved = True
         return send(db, messages) if messages else 0
     finally:
         db.close()
