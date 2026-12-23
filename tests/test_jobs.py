@@ -47,6 +47,8 @@ class JobTests(TestCase):
             (self.buses, "retry_backoff_seconds", 0),
             (self.metro, "retry_backoff_seconds", 0),
             (self.metro, "freeze_cache", False),
+            # One day for all: in the evening the host in UTC is still on the day before.
+            (self.buses, "today_istanbul", date.today),
             (self.metro, "get_station_direction_pairs", lambda: pairs),
             (self.metro, "get_pair_metadata", lambda *_: {"line_code": "M2"}),
         ):
