@@ -3,29 +3,30 @@ import { useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Skeleton } from '@/components/primitives/Skeleton';
 import { Sheet } from '@/components/primitives/Sheet';
-import type { BusSchedule, Direction } from '@/lib/api';
 import type { Mode } from '@/lib/lines';
 import { formatDuration } from '@/lib/time';
-import { toDepartures, type Departure } from '@/lib/departures';
+import { coming, wholeDay, type DayTimes, type Departure } from '@/lib/departures';
 import { cn } from '@/lib/utils';
 
 interface ScheduleCardProps {
   code: string;
   mode: Mode;
-  schedule: BusSchedule | undefined;
-  scheduleLoading: boolean;
-  direction: Direction | null;
+  /** Null when no timetable is known for today. */
+  day: DayTimes | null;
+  loading: boolean;
+  /** The stop it starts from. */
+  from: string | null;
   /** Minutes since Istanbul midnight. */
   nowMinutes: number;
 }
 
 /** Planned departures from the first stop (buses); a short note for lines without a timetable here. */
-export function ScheduleCard({ code, mode, schedule, scheduleLoading, direction, nowMinutes }: ScheduleCardProps) {
+export function ScheduleCard({ code, mode, day, loading, from, nowMinutes }: ScheduleCardProps) {
   const t = useTranslations('line.schedule');
   const tc = useTranslations('common');
   const [open, setOpen] = useState(false);
 
-  const departures = useMemo(() => (direction ? toDepartures(schedule?.[direction]) : []), [schedule, direction]);
+  const departures = useMemo(() => (day ? wholeDay(day) : []), [day]);
 
   // Rail lines show their hours and frequency in the fact sheet instead.
   if (mode === 'ferry') {
@@ -37,7 +38,7 @@ export function ScheduleCard({ code, mode, schedule, scheduleLoading, direction,
     );
   }
 
-  if (scheduleLoading) {
+  if (loading) {
     return (
       <div className="space-y-3 px-4 py-5 sm:px-5">
         <Skeleton className="h-4 w-32" />
@@ -47,7 +48,7 @@ export function ScheduleCard({ code, mode, schedule, scheduleLoading, direction,
     );
   }
 
-  if (!departures.length) {
+  if (!day) {
     return (
       <div className="space-y-2 px-4 py-5 sm:px-5">
         <h2 className="eyebrow">{t('title')}</h2>
@@ -56,8 +57,7 @@ export function ScheduleCard({ code, mode, schedule, scheduleLoading, direction,
     );
   }
 
-  const upcoming = departures.filter((d) => d.minutes >= nowMinutes).slice(0, 3);
-  const from = direction ? schedule?.meta?.[direction]?.start : null;
+  const upcoming = coming(day, nowMinutes).slice(0, 3);
   const labels = { min: tc('min'), hour: tc('hour') };
 
   return (
@@ -66,9 +66,11 @@ export function ScheduleCard({ code, mode, schedule, scheduleLoading, direction,
         <h2 className="eyebrow">{t('title')}</h2>
         {from ? <p className="truncate text-xs text-fg-muted">{t('departsFrom', { stop: from })}</p> : null}
       </div>
-      <p className="text-sm tabular-nums text-fg-muted">
-        {t('firstLast', { first: departures[0].label, last: departures[departures.length - 1].label })}
-      </p>
+      {departures.length ? (
+        <p className="text-sm tabular-nums text-fg-muted">
+          {t('firstLast', { first: departures[0].label, last: departures[departures.length - 1].label })}
+        </p>
+      ) : null}
       <div className="mt-3 flex items-end gap-5">
         {upcoming.length ? (
           upcoming.map((d, i) => (
@@ -82,9 +84,11 @@ export function ScheduleCard({ code, mode, schedule, scheduleLoading, direction,
         ) : (
           <p className="text-sm text-fg-muted">{t('noMoreToday')}</p>
         )}
-        <button type="button" onClick={() => setOpen(true)} className="ml-auto shrink-0 self-center text-sm font-semibold underline underline-offset-4">
-          {t('seeAll')}
-        </button>
+        {departures.length ? (
+          <button type="button" onClick={() => setOpen(true)} className="ml-auto shrink-0 self-center text-sm font-semibold underline underline-offset-4">
+            {t('seeAll')}
+          </button>
+        ) : null}
       </div>
 
       <Sheet

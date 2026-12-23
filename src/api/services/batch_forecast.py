@@ -12,8 +12,7 @@ from ..state import COLUMN_ORDER
 from .store import FeatureStore
 from .capacity_store import CapacityStore, DEFAULT_VEHICLE_CAPACITY_FALLBACK
 from .weather import fetch_daily_weather_data_sync
-from .bus_schedule_cache import bus_schedule_cache_service
-from .metro_schedule_cache import metro_schedule_cache_service
+from .metro_trips import line_trips_per_hour
 from .metro_service import metro_service
 from .marmaray_service import marmaray_service
 from .iett_registry import iett_registry
@@ -116,20 +115,17 @@ def run_daily_forecast_job(
             lag_batch = store.get_batch_historical_lags(line_names, date_str)
             logger.info(f"Lag features loaded: {len(lag_batch.get('seasonal', {}))} seasonal, {len(lag_batch.get('fallback', {}))} fallback")
 
-            logger.info(f"Loading bus schedule trips-per-hour for {date_str}...")
+            logger.info(f"Loading trips-per-hour for {date_str}...")
             trips_per_hour_by_line = {}
-            day_type = bus_schedule_cache_service.day_type_for_date(forecast_date)
             cache_hits = 0
             cache_misses = 0
             
-            # Fallback pattern when schedule is unavailable (NOT an assumption - just capacity calc)
-            # Each hour gets 1 trip minimum to enable capacity calculation
-            # Actual service hours will be determined by cached schedule or marked as "data unavailable"
+            # Without a timetable each hour counts one trip, so that a capacity can be calculated at all.
             FALLBACK_TRIPS_PATTERN = [1] * 24  # 1 trip per hour enables forecast generation
             
             for idx, line_name in enumerate(line_names):
                 if idx % 200 == 0:
-                    logger.debug("Loading schedules: %d/%d lines (target=%s, day_type=%s)...", idx, len(line_names), date_str, day_type)
+                    logger.debug("Loading schedules: %d/%d lines (target=%s)...", idx, len(line_names), date_str)
                 
                 # Marmaray: compute trips-per-hour from static schedule
                 if line_name == 'MARMARAY':
@@ -140,37 +136,19 @@ def run_daily_forecast_job(
                         trips_per_hour_by_line[line_name] = marmaray_trips
                         continue
                 
-                # Rail lines: compute trips-per-hour from Metro timetable cache.
+                # Rail lines: from the timetables stored until October 2026.
                 if line_name in rail_line_codes or line_name == 'M1':
-                    metro_trips = metro_schedule_cache_service.get_line_trips_per_hour(
-                        db,
-                        line_name,
-                        valid_for=forecast_date,
-                        # Timetables rarely change: an older one beats no trip counts at all.
-                        max_stale_days=None,
-                    )
+                    metro_trips = line_trips_per_hour(db, line_name, forecast_date)
                     if metro_trips is not None:
                         cache_hits += 1
                         trips_per_hour_by_line[line_name] = metro_trips
                         continue
 
-                # Bus/ferry: get cached planned schedule (prefetch job should have created exact match).
-                payload, is_stale, record = bus_schedule_cache_service.get_cached_schedule(
-                    db,
-                    line_name,
-                    valid_for=forecast_date,
-                    max_stale_days=7,
-                )
+                # Buses and ferries: no timetable since October 2026. The app and the website have them again from
+                # the app API, but counting them here would change every bus's occupancy: a decision, not a repair.
+                cache_misses += 1
+                trips_per_hour_by_line[line_name] = FALLBACK_TRIPS_PATTERN
 
-                if payload is None:
-                    cache_misses += 1
-                    if cache_misses <= 10:
-                        logger.debug("No cached schedule for %s (day_type=%s), using fallback", line_name, day_type)
-                    trips_per_hour_by_line[line_name] = FALLBACK_TRIPS_PATTERN
-                else:
-                    cache_hits += 1
-                    trips_per_hour_by_line[line_name] = bus_schedule_cache_service.trips_per_hour_from_payload(payload)
-            
             logger.info(f"Schedule cache: {cache_hits} hits, {cache_misses} misses (total {len(line_names)} lines)")
             if cache_misses > 0:
                 logger.info(f"{cache_misses} lines using fallback pattern (schedule unavailable)")

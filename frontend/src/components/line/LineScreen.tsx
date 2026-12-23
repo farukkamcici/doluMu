@@ -18,9 +18,9 @@ import { ApiError, type Direction } from '@/lib/api';
 import { buildDayProfile } from '@/lib/crowd';
 import { RAIL_COLORS, isMetroTopologyLine, modeOf } from '@/lib/lines';
 import { lineEntries, lineStations, type NetworkLine, type NetworkStation } from '@/lib/network';
-import { useForecast, useLine, useLineStatus, useSchedule } from '@/lib/queries';
+import { useForecast, useLine, useLineStatus } from '@/lib/queries';
 import { routeThroughStops, useBusRoutes } from '@/lib/live/routes';
-import { useBusLine, useRailRidership } from '@/lib/live/client';
+import { useBusLine, useLineTimes, useRailRidership } from '@/lib/live/client';
 import { addDays } from '@/lib/time';
 import { usePrefs } from '@/store/prefs';
 import { useNow } from '@/hooks/useNow';
@@ -93,12 +93,12 @@ export function LineScreen({ code }: { code: string }) {
   const notFound = dbMissing && !rail && !liveInfo && !busLive.isLoading;
   const retired = busLike && !!busLive.data?.retired;
 
-  const schedule = useSchedule(code, busLike && (inDb || !!liveInfo));
+  const times = useLineTimes(code, now.date, busLike && (inDb || !!liveInfo));
   const directions = useMemo(() => {
     if (!busLike) return [];
     const live = DIRECTIONS.filter((d) => (busLive.data?.directions[d]?.stops.length ?? 0) > 0);
-    return live.length ? live : DIRECTIONS.filter((d) => (schedule.data?.[d]?.length ?? 0) > 0);
-  }, [busLike, busLive.data, schedule.data]);
+    return live.length ? live : DIRECTIONS.filter((d) => (times.data?.[d]?.times.length ?? 0) > 0);
+  }, [busLike, busLive.data, times.data]);
   const direction: Direction | null = busLike ? (dir && directions.includes(dir) ? dir : directions[0] ?? null) : null;
 
   const date = day === 'today' ? now.date : addDays(now.date, 1);
@@ -252,7 +252,7 @@ export function LineScreen({ code }: { code: string }) {
                 value={direction ?? 'G'}
                 onChange={(d) => setDir(d)}
                 options={directions.map((d) => {
-                  const end = busLive.data?.directions[d]?.name ?? schedule.data?.meta?.[d]?.end;
+                  const end = busLive.data?.directions[d]?.name;
                   const label = end ? t('towards', { stop: end }) : d === 'G' ? t('outbound') : t('inbound');
                   return { value: d, label, title: label };
                 })}
@@ -316,9 +316,9 @@ export function LineScreen({ code }: { code: string }) {
               <ScheduleCard
                 code={code}
                 mode={mode}
-                schedule={schedule.data}
-                scheduleLoading={(line.isLoading && !liveInfo) || schedule.isLoading}
-                direction={direction}
+                day={(direction && times.data?.[direction]) ?? null}
+                loading={(line.isLoading && !liveInfo) || times.isLoading}
+                from={liveDirection?.stops[0]?.name ?? null}
                 nowMinutes={now.minutes}
               />
             </Block>

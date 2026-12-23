@@ -1,7 +1,7 @@
 """
 Line Status Service - Unified Alerts and Operation Hours.
 
-Combines IETT disruption alerts with schedule-based operation hours
+Combines IETT disruption alerts with the operation hours of rail lines
 to provide comprehensive line status information.
 
 Author: Backend Team
@@ -17,7 +17,6 @@ from typing import Dict, Optional, List
 from cachetools import TTLCache
 import xml.etree.ElementTree as ET
 from .iett_registry import iett_registry
-from .schedule_service import schedule_service
 from .metro_service import metro_service
 from zoneinfo import ZoneInfo
 
@@ -237,14 +236,12 @@ class IETTStatusService:
             logger.warning(f"Failed to parse time '{time_str}': {e}")
         return None
     
-    def _check_operation_hours(self, line_code: str, direction: Optional[str] = None) -> Dict:
+    def _check_operation_hours(self, line_code: str) -> Dict:
         """
-        Check if line is currently in operation based on schedule.
+        Check if line is currently in operation: rail by its first and last train, Marmaray by fixed hours.
         
         Args:
             line_code: Line code to check
-            direction: Optional direction ('G' or 'D'). If provided, checks only that direction.
-                      If None, checks all directions combined (legacy behavior).
             
         Returns:
             Dictionary with in_operation (bool) and next_service_time (str or None)
@@ -270,7 +267,7 @@ class IETTStatusService:
                         "reason": "OUTSIDE_SERVICE_HOURS"
                     }
             
-            # Metro / rail: derive operation hours from topology instead of bus schedule.
+            # Metro / rail: from the topology.
             if isinstance(line_code, str) and line_code and line_code[0] in ('M', 'F', 'T'):
                 line = metro_service.get_line(line_code)
                 if line:
@@ -298,81 +295,20 @@ class IETTStatusService:
                         "reason": "OUTSIDE_TOPOLOGY_WINDOW"
                     }
 
-            schedule = schedule_service.get_schedule(line_code)
-            data_status = schedule.get('data_status', 'UNKNOWN')
-            has_service_today = schedule.get('has_service_today', True)
+            # Buses and ferries: no timetable here, so the benefit of the doubt.
+            return {"in_operation": True, "next_service_time": None, "reason": "UNKNOWN"}
 
-            if data_status == 'NO_DATA':
-                logger.warning(f"No schedule payload for {line_code}; assuming active")
-                return {"in_operation": True, "next_service_time": None, "reason": "NO_DATA"}
-            
-            # Get times from specified direction(s)
-            all_times = []
-            directions_to_check = [direction] if direction else ['G', 'D']
-            
-            for dir_code in directions_to_check:
-                times = schedule.get(dir_code, [])
-                for time_str in times:
-                    parsed = self._parse_time(time_str)
-                    if parsed:
-                        all_times.append(parsed)
-            
-            if not all_times:
-                if not has_service_today or data_status == 'NO_SERVICE_DAY':
-                    logger.info(f"Line {line_code} has no planned service for current day type")
-                    return {"in_operation": False, "next_service_time": None, "reason": "NO_SERVICE_DAY"}
-
-                # Unknown state - assume active (benefit of doubt)
-                return {"in_operation": True, "next_service_time": None, "reason": "UNKNOWN"}
-            
-            # Sort times
-            all_times.sort()
-            
-            # Get current time
-            now = datetime.now(self.tz).time()
-            
-            # Find first and last service times
-            first_service = all_times[0]
-            last_service = all_times[-1]
-            
-            logger.debug(
-                f"Operation hours check for {line_code} direction {direction}: "
-                f"now={now.strftime('%H:%M')}, first={first_service.strftime('%H:%M')}, "
-                f"last={last_service.strftime('%H:%M')}, total_trips={len(all_times)}"
-            )
-            
-            # Check if current time is within operating hours
-            if first_service <= now <= last_service:
-                logger.info(f"Line {line_code} direction {direction} is IN SERVICE")
-                return {"in_operation": True, "next_service_time": None, "reason": None}
-            else:
-                # Out of service - find next service time
-                next_service = None
-                if now < first_service:
-                    # Before first service
-                    next_service = first_service.strftime("%H:%M")
-                    logger.info(f"Line {line_code} direction {direction} OUT OF SERVICE - before first service")
-                else:
-                    # After last service - next service is tomorrow's first service
-                    next_service = first_service.strftime("%H:%M")
-                    logger.info(f"Line {line_code} direction {direction} OUT OF SERVICE - after last service")
-                
-                reason = 'BEFORE_WINDOW' if now < first_service else 'AFTER_WINDOW'
-                return {"in_operation": False, "next_service_time": next_service, "reason": reason}
-                
         except Exception as e:
             logger.error(f"Error checking operation hours for line {line_code}: {e}")
             # On error, assume active
             return {"in_operation": True, "next_service_time": None, "reason": "ERROR"}
     
-    def get_line_status(self, line_code: str, direction: Optional[str] = None) -> Dict:
+    def get_line_status(self, line_code: str) -> Dict:
         """
         Get comprehensive line status including alerts and operation hours.
         
         Args:
             line_code: Line code to check
-            direction: Optional direction ('G' or 'D'). If provided, checks operation hours
-                      for that specific direction only.
             
         Returns:
             Dictionary with status, messages (list), and metadata
@@ -382,17 +318,14 @@ class IETTStatusService:
                 "next_service_time": None
             }
         """
-        logger.info(f"Fetching status for line {line_code}" + (f" direction {direction}" if direction else ""))
+        logger.info(f"Fetching status for line {line_code}")
         
         # Metro / rail: we don't use IETT bus alerts.
         if isinstance(line_code, str) and line_code and line_code[0] in ('M', 'F', 'T'):
-            operation_info = self._check_operation_hours(line_code, direction=None)
+            operation_info = self._check_operation_hours(line_code)
             if not operation_info["in_operation"]:
                 next_time = operation_info.get("next_service_time")
-                reason = operation_info.get("reason")
-                if reason == 'NO_SERVICE_DAY':
-                    message = "Hat bugün planlı sefer yapmıyor."
-                elif next_time:
+                if next_time:
                     message = f"Hat şu an hizmet vermemektedir. İlk sefer: {next_time}"
                 else:
                     message = "Hat şu an hizmet vermemektedir."
@@ -434,14 +367,11 @@ class IETTStatusService:
         
         # Step 2: Check operation hours (NO CACHING - needs to be real-time)
         # Operation hours change every minute, so we always check fresh
-        operation_info = self._check_operation_hours(line_code, direction)
+        operation_info = self._check_operation_hours(line_code)
         
         if not operation_info["in_operation"]:
             next_time = operation_info.get("next_service_time")
-            reason = operation_info.get("reason")
-            if reason == 'NO_SERVICE_DAY':
-                message = "Hat bugün planlı sefer yapmıyor."
-            elif next_time:
+            if next_time:
                 message = f"Hat şu an hizmet vermemektedir. İlk sefer: {next_time}"
             else:
                 message = "Hat şu an hizmet vermemektedir."

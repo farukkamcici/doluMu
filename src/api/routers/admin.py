@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, BackgroundTasks, HTTPException
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 from sqlalchemy import func
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any
 from pydantic import BaseModel
 from datetime import date, timedelta, datetime, timezone
 import lightgbm as lgb
@@ -12,10 +12,9 @@ from ..state import get_model, get_feature_store
 from ..services.batch_forecast import run_daily_forecast_job
 from ..services.store import FeatureStore
 from ..services.route_service import route_service
-from ..services.metro_schedule_cache import metro_schedule_cache_service
-from ..services.bus_schedule_cache import bus_schedule_cache_service
 from ..models import JobExecution, TransportLine, DailyForecast, AdminUser
 from ..auth import authenticate_user, create_access_token, get_current_user, get_password_hash
+from ..istanbul import today_istanbul
 from .. import scheduler as sched
 
 router = APIRouter()
@@ -65,20 +64,6 @@ class ChangePasswordRequest(BaseModel):
     current_password: str
     new_password: str
 
-
-class MetroCacheRefreshRequest(BaseModel):
-    mode: str = "all"  # 'all' or 'pair'
-    station_id: Optional[int] = None
-    direction_id: Optional[int] = None
-    target_date: Optional[date] = None
-    force: bool = False
-
-class BusCacheRefreshRequest(BaseModel):
-    mode: str = "all"  # 'all' or 'line'
-    line_code: Optional[str] = None
-    target_date: Optional[date] = None
-    num_days: int = 2
-    force: bool = False
 
 
 
@@ -167,7 +152,7 @@ def trigger_forecast_job(
         num_days: Number of consecutive days to forecast (default: 2 for T and T+1)
     """
     if target_date is None:
-        target_date = bus_schedule_cache_service.today_istanbul()
+        target_date = today_istanbul()
 
     end_date = target_date + timedelta(days=num_days - 1)
     logger.info(f"Adding forecast job for {num_days} day(s) ({target_date} to {end_date}) to background tasks.")
@@ -241,7 +226,7 @@ def trigger_forecast_manually(
         num_days: Number of consecutive days to forecast (default: 2 for T and T+1)
     """
     if target_date is None:
-        target_date = bus_schedule_cache_service.today_istanbul()
+        target_date = today_istanbul()
     
     end_date = target_date + timedelta(days=num_days - 1)
     sched.trigger_forecast_now(target_date, num_days)
@@ -268,112 +253,6 @@ def trigger_quality_check_manually(current_user: AdminUser = Depends(get_current
     """Manually trigger data quality check"""
     sched.trigger_quality_check_now()
     return {"message": "Data quality check triggered"}
-
-
-@router.get("/admin/metro/cache/status")
-def get_metro_cache_status(
-    db: Session = Depends(get_db),
-    current_user: AdminUser = Depends(get_current_user)
-):
-    """Return metro timetable cache stats and runtime state."""
-    status = metro_schedule_cache_service.get_status(db)
-    status['runtime'] = sched.get_metro_cache_runtime_state()
-    return status
-
-
-@router.post("/admin/metro/cache/refresh")
-def refresh_metro_cache(
-    payload: MetroCacheRefreshRequest,
-    current_user: AdminUser = Depends(get_current_user)
-):
-    """Trigger metro timetable refresh for all pairs or a single station/direction."""
-    target_date = payload.target_date or bus_schedule_cache_service.today_istanbul()
-
-    if payload.mode == 'pair':
-        if not (payload.station_id and payload.direction_id):
-            raise HTTPException(status_code=400, detail="station_id and direction_id are required for pair refresh")
-        sched.trigger_single_metro_pair_refresh(payload.station_id, payload.direction_id, target_date)
-        return {
-            "message": "Metro pair refresh scheduled",
-            "station_id": payload.station_id,
-            "direction_id": payload.direction_id,
-            "target_date": target_date
-        }
-
-    sched.trigger_metro_prefetch_now(target_date, payload.force)
-    return {
-        "message": "Metro timetable prefetch scheduled",
-        "target_date": target_date,
-        "force": payload.force
-    }
-
-
-@router.post("/admin/metro/cache/cleanup")
-def cleanup_metro_cache(
-    days: int = 5,
-    db: Session = Depends(get_db),
-    current_user: AdminUser = Depends(get_current_user)
-):
-    """Manually purge metro timetable cache entries older than N days."""
-    deleted = metro_schedule_cache_service.cleanup_old_entries(db, older_than_days=days)
-    return {
-        "message": f"Deleted {deleted} cached timetable rows",
-        "deleted": deleted,
-        "cutoff_days": days
-    }
-
-@router.get("/admin/bus/cache/status")
-def get_bus_cache_status(
-    db: Session = Depends(get_db),
-    current_user: AdminUser = Depends(get_current_user)
-):
-    """Return bus schedule cache stats and runtime state."""
-    status = bus_schedule_cache_service.get_status(db)
-    status['runtime'] = sched.get_bus_cache_runtime_state()
-    return status
-
-
-@router.post("/admin/bus/cache/refresh")
-def refresh_bus_cache(
-    payload: BusCacheRefreshRequest,
-    current_user: AdminUser = Depends(get_current_user)
-):
-    """Trigger bus schedule refresh for all lines or a single line."""
-    target_date = payload.target_date
-
-    if payload.mode == 'line':
-        if not payload.line_code:
-            raise HTTPException(status_code=400, detail="line_code is required for line refresh")
-        sched.trigger_single_bus_line_refresh(payload.line_code, target_date)
-        return {
-            "message": "Bus line refresh scheduled",
-            "line_code": payload.line_code,
-            "target_date": target_date
-        }
-
-    sched.trigger_bus_prefetch_now(target_date, payload.num_days, payload.force)
-    return {
-        "message": "Bus schedule prefetch scheduled",
-        "target_date": target_date,
-        "num_days": payload.num_days,
-        "force": payload.force
-    }
-
-
-@router.post("/admin/bus/cache/cleanup")
-def cleanup_bus_cache(
-    days: int = 5,
-    db: Session = Depends(get_db),
-    current_user: AdminUser = Depends(get_current_user)
-):
-    """Manually purge bus schedule cache entries older than N days."""
-    deleted = bus_schedule_cache_service.cleanup_old_entries(db, older_than_days=days)
-    return {
-        "message": f"Deleted {deleted} cached bus schedule rows",
-        "deleted": deleted,
-        "cutoff_days": days
-    }
-
 
 
 @router.delete("/admin/forecasts/date/{target_date}")
@@ -455,7 +334,7 @@ def test_forecast_quick(
     from ..state import COLUMN_ORDER
     import pandas as pd
     
-    target_date = bus_schedule_cache_service.today_istanbul()
+    target_date = today_istanbul()
     date_str = target_date.strftime("%Y-%m-%d")
     
     timing = {}

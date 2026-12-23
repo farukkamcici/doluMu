@@ -13,9 +13,9 @@ This integration follows a **Hybrid Static/Dynamic Architecture** to maximize pe
 │  │  Static Data Layer   │      │  Dynamic Data Layer      │    │
 │  │                      │      │                          │    │
 │  │  metro_topology.json │◄─────┤  API Calls (Real-time)   │    │
-│  │  - Coordinates       │      │  - Train schedules       │    │
-│  │  - Station IDs       │      │  - Network status        │    │
-│  │  - Direction IDs     │      │  - Travel durations      │    │
+│  │  - Coordinates       │      │  - Network status        │    │
+│  │  - Station IDs       │      │                          │    │
+│  │  - Direction IDs     │      │                          │    │
 │  │  - Accessibility     │      │                          │    │
 │  └──────────────────────┘      └──────────────────────────┘    │
 └─────────────────────────────────────────────────────────────────┘
@@ -27,14 +27,14 @@ This integration follows a **Hybrid Static/Dynamic Architecture** to maximize pe
 ┌────────┴──────────┐                ┌───────┴─────────────────────┐
 │  INGESTION SCRIPT │                │    BACKEND API              │
 │                   │                │                             │
-│  fetch_metro_     │                │  /api/metro/schedule        │
+│  fetch_metro_     │                │  /api/metro/topology        │
 │  topology.py      │                │  /api/metro/status          │
-│                   │                │  /api/metro/duration        │
+│                   │                │                             │
 │  Calls:           │                │                             │
 │  - GetLines       │                │  Cache Strategy:            │
-│  - GetStations    │                │  - Schedule: stored, any age│
-│  - GetDirections  │                │  - Status: 5min TTL         │
-│                   │                │  - Duration: 24h TTL        │
+│  - GetStations    │                │  - Status: 5min TTL         │
+│  - GetDirections  │                │                             │
+│                   │                │                             │
 └───────────────────┘                └─────────────────────────────┘
          │                                    │
          │                                    │
@@ -103,11 +103,10 @@ uvicorn src.api.main:app --reload --port 8000
 ```
 
 **Available endpoints:**
-- `POST /api/metro/schedule` - Newest stored timetable of a platform; never asks Metro İstanbul, which does not answer the server
-  (404 unknown platform, 503 none stored)
 - `GET /api/metro/status` - Network status + alerts
 - `POST /api/metro/duration` - Always 503 at once: travel times were never stored
-- `POST /api/metro/admin/clear-cache` - Cache management
+
+Timetables come from the app API: `/api/app/trains/{station}` on the website (repo `dolumu-mobile`, `apps/feed`).
 
 ### 3. Frontend Integration
 
@@ -130,19 +129,9 @@ topology.lines['M1A'].stations.forEach(station => {
 });
 ```
 
-Fetch timetables and status:
+Fetch the status:
 
 ```javascript
-// Get train schedule
-const schedule = await fetch('/api/metro/schedule', {
-  method: 'POST',
-  body: JSON.stringify({
-    BoardingStationId: 121,  // From topology
-    DirectionId: 66,          // From topology
-    DateTime: new Date().toISOString()
-  })
-});
-
 // Get network status
 const status = await fetch('/api/metro/status');
 ```
@@ -196,22 +185,7 @@ const status = await fetch('/api/metro/status');
 
 ### API Request Examples
 
-#### 1. Get Train Schedule
-
-```bash
-POST /api/metro/schedule
-Content-Type: application/json
-
-{
-  "BoardingStationId": 121,
-  "DirectionId": 66,
-  "DateTime": "2025-12-08T14:30:00+03:00"
-}
-```
-
-The answer is the newest stored timetable (destinations and `TimeInfos`), with `ValidFor` saying which day it was fetched for.
-
-#### 2. Get Network Status
+#### 1. Get Network Status
 
 ```bash
 GET /api/metro/status
@@ -243,7 +217,7 @@ GET /api/metro/status
 }
 ```
 
-#### 3. Get Travel Duration
+#### 2. Get Travel Duration
 
 `POST /api/metro/duration` answers 503 at once: travel times were never stored and Metro İstanbul does not answer the server.
 
@@ -255,7 +229,6 @@ GET /api/metro/status
 
 | Endpoint | TTL | Reason | Cache Key |
 |----------|-----|--------|-----------|
-| `/schedule` | stored | Read from `metro_schedules`, filled nightly | – |
 | `/status` | 5min | Status changes infrequently | `network_status` |
 
 ### Error Handling
@@ -295,16 +268,8 @@ All endpoints follow consistent error patterns:
 ### Testing Metro Endpoints
 
 ```bash
-# Schedule
-curl -X POST http://localhost:8000/api/metro/schedule \
-  -H "Content-Type: application/json" \
-  -d '{"BoardingStationId": 121, "DirectionId": 66, "DateTime": "2025-12-08T14:30:00+03:00"}'
-
 # Status
 curl http://localhost:8000/api/metro/status
-
-# Clear cache
-curl -X POST http://localhost:8000/api/metro/admin/clear-cache
 ```
 
 ### Regenerating Topology
@@ -328,7 +293,7 @@ cat frontend/public/data/metro_topology.json | jq '.metadata'
 | `/GetLines` | GET | Fetch all metro lines | Ingestion Script |
 | `/GetStationById/{LineId}` | GET | Fetch stations for a line | Ingestion Script |
 | `/GetDirectionsByLineIdAndStationId` | POST | Fetch valid directions | Ingestion Script |
-| `/GetTimeTable` | POST | Timetables | Nightly prefetch |
+| `/GetTimeTable` | POST | Timetables | The feed of the app API |
 | `/GetStationBetweenTime` | POST | Travel durations | Nobody (not stored) |
 | `/GetServiceStatuses` | GET | Line operational status | Backend API |
 | `/GetAnnouncementsByLine` | POST | Service alerts | Backend API |
@@ -346,15 +311,6 @@ cat frontend/public/data/metro_topology.json | jq '.metadata'
 2. Check network/firewall settings
 3. Review script logs for specific API errors
 4. Retry with exponential backoff (API may be rate-limited)
-
-### Backend Returns Cached Old Data
-
-**Symptoms:** Train schedule shows outdated times
-
-**Solutions:**
-1. See `ValidFor` in the answer: the day the stored timetable was fetched for
-2. Manually clear cache: `POST /api/metro/admin/clear-cache?cache_type=schedule`
-3. Restart backend to reset all caches
 
 ### Frontend Can't Load Topology
 

@@ -1,4 +1,7 @@
-"""Whether the work of the nightly jobs is there. Public, so it names jobs and nothing else."""
+"""Whether the work of the nightly jobs is there. Public, so it names jobs and nothing else.
+
+The timetables are not made here any more: the app API reads and watches them (repo dolumu-mobile, GET /app/feed/jobs).
+"""
 from datetime import date, datetime, timedelta
 from typing import Optional
 
@@ -8,17 +11,16 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..db import get_db
-from ..models import BusScheduleCache, DailyForecast, JobExecution, MetroScheduleCache
-from ..scheduler import MIN_DAILY_FORECASTS, bus_timetables_fell_short
-from ..services.bus_schedule_cache import bus_schedule_cache_service as buses
-from ..services.metro_schedule_cache import metro_schedule_cache_service as metro
+from ..istanbul import ISTANBUL
+from ..models import DailyForecast, JobExecution
+from ..scheduler import MIN_DAILY_FORECASTS
 
 router = APIRouter(tags=["health"])
 
 
 def last_night(now: Optional[datetime] = None) -> date:
-    """The day of the last finished night. The jobs start from 00:10 to 04:30; until 06:00 the night before counts."""
-    return ((now or datetime.now(buses.tz)) - timedelta(hours=6)).date()
+    """The day of the last finished night. The jobs start from 04:00 to 04:30; until 06:00 the night before counts."""
+    return ((now or datetime.now(ISTANBUL)) - timedelta(hours=6)).date()
 
 
 @router.get("/health/jobs")
@@ -27,14 +29,6 @@ def job_health(db: Session = Depends(get_db)):
     night = last_night()
     yesterday, tomorrow = night - timedelta(days=1), night + timedelta(days=1)
 
-    lines = set(buses.current_line_codes(db))
-    timetables = db.query(BusScheduleCache.line_code).filter(
-        BusScheduleCache.valid_for.in_((night, tomorrow)), BusScheduleCache.source_status == "SUCCESS"
-    )
-    stations = {(pair["station_id"], pair["direction_id"]) for pair in metro.get_station_direction_pairs()}
-    departures = db.query(MetroScheduleCache.station_id, MetroScheduleCache.direction_id).filter(
-        MetroScheduleCache.valid_for == night, MetroScheduleCache.source_status == "SUCCESS"
-    )
     forecasts = dict(
         db.query(DailyForecast.date, func.count()).filter(DailyForecast.date.between(yesterday, tomorrow)).group_by(DailyForecast.date).all()
     )
@@ -45,9 +39,6 @@ def job_health(db: Session = Depends(get_db)):
         JobExecution.target_date >= night - timedelta(days=3),
     )
     missing = {
-        "bus_schedule_prefetch": bus_timetables_fell_short(sum(code in lines for (code,) in timetables), 2 * len(lines)),
-        # Turned off on purpose is not a failure.
-        "metro_schedule_prefetch": not metro.freeze_cache and (not stations or not stations <= {tuple(row) for row in departures}),
         "daily_forecast": not {night, tomorrow} <= forecasts.keys(),
         "cleanup_old_forecasts": cleaned.first() is None,
         "data_quality_check": any(forecasts.get(day, 0) < MIN_DAILY_FORECASTS for day in (yesterday, night, tomorrow)),

@@ -5,28 +5,23 @@ Every answer comes from what is stored here. No request asks Metro Istanbul: İB
 abroad, so each one waited for the timeout, and with it the whole engine.
 
 Endpoints:
-    POST /metro/schedule - The stored timetable of a station
     POST /metro/duration - Always 503: travel times are not stored
 
 Author: Backend Team
 Date: 2025-12-08
 """
 
-from fastapi import APIRouter, HTTPException, Body, Depends
+from fastapi import APIRouter, HTTPException, Depends
 import logging
-from typing import List, Optional
-from sqlalchemy.orm import Session
+from typing import List
 
 from ..schemas import (
-    TimeTableRequest,
     MetroLineStationsResponse,
     MetroStationAccessibility,
     MetroStationInfo
 )
 from ..services.metro_service import metro_service
-from ..services.metro_schedule_cache import metro_schedule_cache_service
-from ..db import get_db
-from ..models import AdminUser, MetroScheduleCache
+from ..models import AdminUser
 from ..auth import get_current_user
 
 logger = logging.getLogger(__name__)
@@ -235,34 +230,7 @@ async def search_stations(q: str):
 
 
 # ============================================================================
-# ENDPOINT 1: LIVE TRAIN SCHEDULE (POST /metro/schedule)
-# ============================================================================
-
-@router.post(
-    "/schedule",
-    summary="Get Metro Train Schedule",
-    description="""
-    The newest stored timetable of a station and direction, whatever its age; `ValidFor` is the day it was read for.
-    503 when none is stored. Metro Istanbul is never asked.
-    """
-)
-def get_train_schedule(
-    request: TimeTableRequest = Body(...),
-    db: Session = Depends(get_db)
-):
-    # At any age: `ValidFor` says for which day it was read.
-    payload, _, record = metro_schedule_cache_service.get_cached_schedule(
-        db, request.BoardingStationId, request.DirectionId, max_stale_days=None
-    )
-    if payload:
-        return {**payload, "ValidFor": record.valid_for.isoformat()}
-    if not metro_schedule_cache_service.get_pair_metadata(request.BoardingStationId, request.DirectionId):
-        raise HTTPException(status_code=404, detail="Station/direction combination not found in topology")
-    raise HTTPException(status_code=503, detail="No timetable stored for this station and direction")
-
-
-# ============================================================================
-# ENDPOINT 2: TRAVEL DURATION (POST /metro/duration)
+# ENDPOINT 1: TRAVEL DURATION (POST /metro/duration)
 # ============================================================================
 
 @router.post("/duration", summary="Travel times between stations: not available")
@@ -271,43 +239,8 @@ async def get_travel_duration():
 
 
 # ============================================================================
-# ADMIN ENDPOINTS: CACHE MANAGEMENT
+# ADMIN
 # ============================================================================
-
-@router.post(
-    "/admin/clear-cache",
-    summary="Clear Metro Data Cache",
-    description="Admin endpoint to manually clear metro-related caches",
-    tags=["Admin", "Metro"]
-)
-async def clear_metro_cache(
-    cache_type: Optional[str] = None,
-    db: Session = Depends(get_db),
-    current_user: AdminUser = Depends(get_current_user),
-):
-    """
-    Clear metro data caches.
-    
-    Args:
-        cache_type: Optional filter - 'schedule' or None for all
-        
-    Returns:
-        Success message with cleared cache stats
-    """
-    cleared = []
-    
-    if cache_type in [None, 'schedule']:
-        deleted = db.query(MetroScheduleCache).delete()
-        db.commit()
-        cleared.append(f"schedule ({deleted} rows)")
-    
-    logger.info(f"Cleared metro caches: {', '.join(cleared)}")
-    
-    return {
-        "success": True,
-        "message": f"Cleared caches: {', '.join(cleared)}"
-    }
-
 
 @router.post(
     "/admin/reload-topology",

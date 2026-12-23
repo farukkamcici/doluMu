@@ -5,7 +5,6 @@ from typing import Dict, List, Optional
 import logging
 from ..db import get_db
 from ..models import DailyForecast, TransportLine
-from ..services.schedule_service import schedule_service
 from ..services.metro_service import metro_service
 from pydantic import BaseModel, Field
 
@@ -34,16 +33,9 @@ def _parse_time(time_str: str) -> Optional[datetime_time]:
     return None
 
 
-def _get_service_hours(line_code: str, direction: Optional[str] = None) -> Optional[Dict[str, Optional[int]]]:
+def _get_service_hours(line_code: str) -> Optional[Dict[str, Optional[int]]]:
     """
-    Get service hours (first and last departure) for a line.
-    
-    Args:
-        line_code: Line code
-        direction: Optional direction ('G' or 'D'). If None, uses combined schedule.
-        
-    Returns:
-        Tuple of (first_hour, last_hour, wraps_midnight) or None if unknown
+    First and last hour of a rail line, None for a line whose hours are not known here (buses and ferries).
     """
     try:
         # Special case: Marmaray - hardcoded service hours (06:00 - 00:00)
@@ -70,55 +62,8 @@ def _get_service_hours(line_code: str, direction: Optional[str] = None) -> Optio
                         "has_service": True
                     }
 
-        schedule = schedule_service.get_schedule(line_code)
-        
-        # Collect times from specified direction(s)
-        all_times = []
-        directions_to_check = [direction] if direction else ['G', 'D']
-        
-        for dir_code in directions_to_check:
-            times = schedule.get(dir_code, [])
-            for time_str in times:
-                parsed = _parse_time(time_str)
-                if parsed:
-                    all_times.append(parsed)
-        
-        if not all_times:
-            data_status = schedule.get('data_status')
-            
-            # Case 1: Genuinely no service today (e.g., line doesn't run on Sundays)
-            if data_status == 'NO_SERVICE_DAY' or (data_status == 'NO_DATA' and schedule.get('has_service_today') is False):
-                logger.info(f"Line {line_code} has no planned service for current day type")
-                return {
-                    "first_hour": None,
-                    "last_hour": None,
-                    "wraps_midnight": False,
-                    "has_service": False
-                }
-            
-            # Case 2: Schedule fetch failed - show forecasts for ALL hours
-            # Return None so _is_hour_in_service returns True for all hours
-            if data_status == 'FETCH_FAILED':
-                logger.warning(f"Schedule unavailable for {line_code}, showing forecasts for all hours")
-                return None
-            
-            # Case 3: Unknown status - return None (show forecasts)
-            logger.warning(f"No schedule data for {line_code} (status={data_status}), showing forecasts")
-            return None
-        
-        # Sort and get first/last hours
-        all_times.sort()
-        first_hour = all_times[0].hour
-        last_hour = all_times[-1].hour
-        
-        logger.debug(f"Service hours for {line_code} direction {direction}: {first_hour}:00 - {last_hour}:00")
-        return {
-            "first_hour": first_hour,
-            "last_hour": last_hour,
-            "wraps_midnight": False,
-            "has_service": True
-        }
-        
+        return None  # buses and ferries: every hour is shown
+
     except Exception as e:
         logger.error(f"Error getting service hours for {line_code}: {e}")
         return None
@@ -189,19 +134,18 @@ class HourlyForecastResponse(BaseModel):
 def get_daily_forecast(
     line_name: str,
     target_date: date = Query(..., description="Target date in YYYY-MM-DD format"),
-    direction: Optional[str] = Query(None, description="Direction filter: 'G' (Outbound) or 'D' (Inbound). If provided, marks out-of-service hours based on that direction's schedule."),
+    direction: Optional[str] = Query(None, description="No effect; still sent by the clients."),
     db: Session = Depends(get_db)
 ):
     """
     Retrieves the pre-calculated 24-hour forecast for a specific line and date.
     
-    Marks hours as out-of-service based on the line's schedule. If direction is specified,
-    uses only that direction's schedule; otherwise uses combined schedule from both directions.
+    Marks the hours in which a rail line does not run as out-of-service.
     
     Args:
         line_name: Transport line identifier (e.g., '34', 'M2', '500T')
         target_date: Date for the forecast (YYYY-MM-DD)
-        direction: Optional direction filter ('G' or 'D')
+        direction: No effect
     
     Returns:
         List of 24 hourly forecasts with crowd levels and predictions.
@@ -251,8 +195,8 @@ def get_daily_forecast(
         if len(forecasts) != 24:
             logger.error(f"Incomplete forecast data for line '{line_name}' on {target_date}: {len(forecasts)}/24 hours")
         
-        # Get service hours from schedule to mark out-of-service hours
-        service_hours = _get_service_hours(line_name, direction)
+        # To mark out-of-service hours
+        service_hours = _get_service_hours(line_name)
         
         # Process forecasts to mark out-of-service hours
         processed_forecasts = []
