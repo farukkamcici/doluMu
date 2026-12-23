@@ -12,7 +12,7 @@ from ..state import COLUMN_ORDER
 from .store import FeatureStore
 from .capacity_store import CapacityStore, DEFAULT_VEHICLE_CAPACITY_FALLBACK
 from .weather import fetch_daily_weather_data_sync
-from .metro_trips import line_trips_per_hour
+from .stored_trips import bus_trips_per_hour, line_trips_per_hour
 from .metro_service import metro_service
 from .marmaray_service import marmaray_service
 from .iett_registry import iett_registry
@@ -144,8 +144,15 @@ def run_daily_forecast_job(
                         trips_per_hour_by_line[line_name] = metro_trips
                         continue
 
-                # Buses and ferries: no timetable since October 2026. The app and the website have them again from
-                # the app API, but counting them here would change every bus's occupancy: a decision, not a repair.
+                # Buses: stored timetables end in October 2026, so only the rerun of a day of that month finds one. The app
+                # and the website have new ones from the app API, but counting them here would change every bus's
+                # occupancy: a decision, not a repair.
+                bus_trips = bus_trips_per_hour(db, line_name, forecast_date)
+                if bus_trips is not None:
+                    cache_hits += 1
+                    trips_per_hour_by_line[line_name] = bus_trips
+                    continue
+
                 cache_misses += 1
                 trips_per_hour_by_line[line_name] = FALLBACK_TRIPS_PATTERN
 

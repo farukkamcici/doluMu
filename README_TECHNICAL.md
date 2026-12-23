@@ -259,8 +259,8 @@ Crowd levels are derived from the **occupancy rate** against the same `max_capac
 
 During the batch job, `trips_per_hour` is set per line/hour:
 
-- **Buses and ferries**: 1 trip/hour, so that the capacity stays defined. Until October 2026 İETT's planned timetable was counted.
-- **Metro/rail lines**: the last stored Metro İstanbul timetables, of October 2026 (`metro_schedules`, `src/api/services/metro_trips.py`), **terminus-only** departures to avoid inflating counts. Nothing writes this table any more; do not delete its rows.
+- **Buses and ferries**: 1 trip/hour, so that the capacity stays defined. Until October 2026 İETT's planned timetable was counted; the rerun of a day of that time still does (`bus_schedules`, do not delete its rows).
+- **Metro/rail lines**: the last stored Metro İstanbul timetables, of October 2026 (`metro_schedules`, `src/api/services/stored_trips.py`), **terminus-only** departures to avoid inflating counts. Nothing writes this table any more; do not delete its rows.
 - **Marmaray**: Static schedule integration (`src/api/services/marmaray_service.py`) reading `frontend/public/data/marmaray_static_schedule.json`.
 
 `vehicle_capacity` is sourced from `CapacityStore`:

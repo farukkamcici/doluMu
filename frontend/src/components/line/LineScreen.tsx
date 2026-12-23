@@ -21,6 +21,7 @@ import { lineEntries, lineStations, type NetworkLine, type NetworkStation } from
 import { useForecast, useLine, useLineStatus } from '@/lib/queries';
 import { routeThroughStops, useBusRoutes } from '@/lib/live/routes';
 import { useBusLine, useLineTimes, useRailRidership } from '@/lib/live/client';
+import { shownDirections } from '@/lib/departures';
 import { addDays } from '@/lib/time';
 import { usePrefs } from '@/store/prefs';
 import { useNow } from '@/hooks/useNow';
@@ -96,9 +97,8 @@ export function LineScreen({ code }: { code: string }) {
   const times = useLineTimes(code, now.date, busLike && (inDb || !!liveInfo));
   const directions = useMemo(() => {
     if (!busLike) return [];
-    const live = DIRECTIONS.filter((d) => (busLive.data?.directions[d]?.stops.length ?? 0) > 0);
-    return live.length ? live : DIRECTIONS.filter((d) => (times.data?.[d]?.times.length ?? 0) > 0);
-  }, [busLike, busLive.data, times.data]);
+    return shownDirections(DIRECTIONS, retired, (d) => busLive.data?.directions[d]?.stops.length ?? 0, (d) => times.data?.[d]);
+  }, [busLike, retired, busLive.data, times.data]);
   const direction: Direction | null = busLike ? (dir && directions.includes(dir) ? dir : directions[0] ?? null) : null;
 
   const date = day === 'today' ? now.date : addDays(now.date, 1);

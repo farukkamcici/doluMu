@@ -1,7 +1,7 @@
 // A timetable is in minutes after today's midnight; `late` is what last night's still has.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { coming, comingTrains, wholeDay } from '../src/lib/departures.ts';
+import { coming, shownDirections, soon, wholeDay } from '../src/lib/departures.ts';
 
 const labels = (all) => all.map((d) => d.label);
 // The end of 500T on Wednesday 2026-12-23, and of the night before.
@@ -17,9 +17,24 @@ test('the whole day is today alone, each minute once and in order', () => {
   assert.deepEqual(labels(wholeDay({ times: [424, 434, 424], late: [5] })), ['07:04', '07:14']);
 });
 
-test('the first train of the morning is not the next one of the night', () => {
+test('between midnight and morning the first departure of the day is named, and only the next hour is counted down', () => {
   const m7 = { times: [365, 377, 1475], late: [35] };
-  assert.deepEqual(labels(comingTrains(m7, 10)), ['00:35']);
-  assert.deepEqual(labels(comingTrains(m7, 60)), []);
-  assert.deepEqual(labels(comingTrains(m7, 180)), ['06:05', '06:17', '00:35']);
+  assert.deepEqual(labels(coming(m7, 10)), ['00:35', '06:05', '06:17', '00:35']);
+  assert.deepEqual(labels(coming(m7, 60)), ['06:05', '06:17', '00:35']);
+  assert.deepEqual([5, 59, 60, 305].map(soon), [true, true, false, false]);
+});
+
+test('without a timetable for today the rest of last night counts, and then nothing is known', () => {
+  const night = { times: null, late: [20] };
+  assert.deepEqual(labels(coming(night, 10)), ['00:20']);
+  assert.equal(coming(night, 21), null);
+  assert.deepEqual(coming({ times: [], late: [] }, 21), []);
+  assert.deepEqual(wholeDay(night), []);
+});
+
+test('a retired line has no directions, whatever timetable is still at hand', () => {
+  const day = (d) => (d === 'G' ? bus : null);
+  assert.deepEqual(shownDirections(['G', 'D'], true, () => 0, day), []);
+  assert.deepEqual(shownDirections(['G', 'D'], false, () => 0, day), ['G']);
+  assert.deepEqual(shownDirections(['G', 'D'], false, () => 5, day), ['G', 'D']);
 });

@@ -4,6 +4,7 @@ import { useTranslations } from 'next-intl';
 import { LineBadge } from '@/components/transit/LineBadge';
 import { Link } from '@/i18n/routing';
 import { useBusStops } from '@/lib/live/client';
+import { soon } from '@/lib/departures';
 import { useNextTrains } from '@/lib/live/nextTrains';
 import { distanceMeters, type NetworkStation } from '@/lib/network';
 import type { GeoState } from '@/hooks/useGeolocation';
@@ -65,7 +66,7 @@ function NextTrainsLine({ stationIds }: { stationIds: number[] }) {
       {upcoming.map((r, i) => (
         <span key={r.key}>
           {i ? ' · ' : ''}
-          {r.towards} <span className="font-semibold text-fg">{r.inMin! < 1 ? t('now') : t('inMin', { min: r.inMin! })}</span>
+          {r.towards} <span className="font-semibold text-fg">{r.inMin! < 1 ? t('now') : soon(r.inMin!) ? t('inMin', { min: r.inMin! }) : r.next[0].label}</span>
         </span>
       ))}
     </span>

@@ -315,8 +315,8 @@ return {hour: FALLBACK_WEATHER_DATA for hour in range(24)}
 | Topology (static) | In-memory (forever) | Loaded at startup, rarely changes |
 | Station list | 1 hour | Semi-static infrastructure data |
 
-Timetables are not served here: the app API has them (repo `dolumu-mobile`, `apps/feed`). `services/metro_trips.py` counts trains per hour
-for the forecasts with the last rows of `metro_schedules` (October 2026).
+Timetables are not served here: the app API has them (repo `dolumu-mobile`, `apps/feed`). `services/stored_trips.py` counts trains per hour
+for the forecasts with the last rows of `metro_schedules`, and for the rerun of an old day those of `bus_schedules` (October 2026).
 
 ---
 
@@ -1068,7 +1068,7 @@ CREATE TABLE metro_schedules (
 Capacity is treated as a first-class signal to make crowding forecasts explainable:
 
 - `vehicle_capacity`: per-departure capacity (static for rail; inferred for buses via capacity snapshots).
-- `trips_per_hour`: derived from schedule sources (cached metro schedules, cached bus schedules, or Marmaray static schedule).
+- `trips_per_hour`: for rail lines the last stored metro timetables (`metro_schedules`, October 2026), for Marmaray its static schedule, for buses and ferries one trip an hour. The rerun of a day in October 2026 still counts the bus timetables stored then (`bus_schedules`).
 - `max_capacity`: computed as `vehicle_capacity * trips_per_hour` when both are available; otherwise falls back to safer defaults.
 
 This data is stored with forecasts (`daily_forecasts`) so the UI can show both occupancy and the assumptions behind it.

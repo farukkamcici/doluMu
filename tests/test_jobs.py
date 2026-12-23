@@ -146,5 +146,4 @@ class JobTests(TestCase):
             jobs.start_scheduler()
         self.assertEqual(started, ["daily_forecast", "cleanup_old_forecasts", "data_quality_check", "notify_alarms", "notify_status", "notify_prune"])
         self.assertEqual(sorted(jobs.job_stats), sorted(NIGHTLY))
-        self.assertNotIn("bus_schedules", Base.metadata.tables)
-        self.assertIn("metro_schedules", Base.metadata.tables)  # the forecasts read it
+        self.assertLessEqual({"metro_schedules", "bus_schedules"}, Base.metadata.tables.keys())  # the forecasts read them

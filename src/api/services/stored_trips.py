@@ -1,16 +1,16 @@
-"""Trains per hour of a rail line, for the capacity in the forecasts.
+"""Departures per hour of a line, for the capacity in the forecasts.
 
-They come from the timetables in `metro_schedules`, which nothing has written since October 2026: the server cannot reach
-Metro İstanbul any more. The forecasts keep counting with those rows, so do not delete them. The departures people see come
-from the app API.
+They come from the timetables in `metro_schedules` and `bus_schedules`, which nothing has written since October 2026: the
+server cannot reach the sources any more. Do not delete those rows: the forecasts of rail lines still count with them, and
+the rerun of an old day must give the numbers it was published with. The departures people see come from the app API.
 """
 
-from datetime import date
+from datetime import date, timedelta
 from typing import Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
-from ..models import MetroScheduleCache
+from ..models import BusScheduleCache, MetroScheduleCache
 from .metro_service import metro_service
 
 
@@ -59,3 +59,24 @@ def line_trips_per_hour(db: Session, line_code: str, day: date) -> Optional[List
                 if hour is not None:
                     counts[hour] += 1
     return counts if any(counts) else None
+
+
+def bus_trips_per_hour(db: Session, line_code: str, day: date) -> Optional[List[int]]:
+    """The same for a bus line, from a timetable for that kind of day at most a week older than the day; None without one.
+
+    The rows end in October 2026, so this answers for days of that month only. Later days must not get older rows.
+    """
+    row = db.query(BusScheduleCache).filter(
+        BusScheduleCache.line_code == line_code,
+        BusScheduleCache.day_type == ("I", "C", "P")[max(0, day.weekday() - 4)],
+        BusScheduleCache.source_status == "SUCCESS",
+        BusScheduleCache.valid_for.between(day - timedelta(days=7), day),
+    ).order_by(BusScheduleCache.valid_for.desc()).first()
+    if row is None:
+        return None
+    counts = [0] * 24
+    for time in (time for direction in ("G", "D") for time in (row.payload or {}).get(direction) or []):
+        hour = _hour(time)
+        if hour is not None:
+            counts[hour] += 1
+    return counts

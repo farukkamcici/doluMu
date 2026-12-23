@@ -48,7 +48,8 @@ export function ScheduleCard({ code, mode, day, loading, from, nowMinutes }: Sch
     );
   }
 
-  if (!day) {
+  const upcoming = day && coming(day, nowMinutes)?.slice(0, 3);
+  if (!upcoming) {
     return (
       <div className="space-y-2 px-4 py-5 sm:px-5">
         <h2 className="eyebrow">{t('title')}</h2>
@@ -57,7 +58,6 @@ export function ScheduleCard({ code, mode, day, loading, from, nowMinutes }: Sch
     );
   }
 
-  const upcoming = coming(day, nowMinutes).slice(0, 3);
   const labels = { min: tc('min'), hour: tc('hour') };
 
   return (
