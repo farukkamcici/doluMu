@@ -1,8 +1,7 @@
 import { Agent, ProxyAgent, fetch as undiciFetch, setGlobalDispatcher } from 'undici';
 
 /**
- * İBB drops connections from non-Turkish IPs (since 2026-10-22), and this server runs abroad. When
- * IBB_PROXY_URL is set (an HTTP forward proxy on a Turkish line, e.g. http://user:pass@host:3128),
+ * İBB drops connections from non-Turkish IPs (since 2026-10-22). When IBB_PROXY_URL is set (an HTTP forward proxy),
  * every request to *.ibb.gov.tr goes out through it; other hosts are fetched directly.
  */
 const IBB_HOST = /(^|\.)ibb\.gov\.tr$/;

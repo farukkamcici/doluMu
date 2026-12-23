@@ -60,8 +60,7 @@ Haritadaki çizgi kalınlığı ise mutlak yolcu sayısıdır (tüm ağ için te
                         favoriler · "Şu an" panosu (tüm raylı hatlar + Metrobüs) · yakındakiler
 /[locale]/line/[code]   Hattı vurgulayan harita · şu an (+ biraz bekleyince ne olur) · saatlik grafik ·
                         otobüste: duraklar, canlı araçlar ve varış süreleri · planlı kalkışlar ·
-                        raylıda: istasyon şeridi (yolcu yoğunluğu çubuklarıyla) · hat künyesi ·
-                        otobüste: güvenilirlik (son 14 gün)
+                        raylıda: istasyon şeridi (yolcu yoğunluğu çubuklarıyla) · hat künyesi
 /[locale]/stop/[code]   Duraktan geçen hatlar · sıradaki otobüsün tahmini varış süresi · yoğunluk
 /[locale]/settings      Dil, tema, ana ekrana ekleme, sorun bildir, hakkında, yerel veriler
 ```
@@ -80,7 +79,6 @@ Haritadaki çizgi kalınlığı ise mutlak yolcu sayısıdır (tüm ağ için te
 | `public/data/marmaray_stations.json` | Marmaray'ın 43 istasyonu ve koordinatları (OpenStreetMap, ODbL) |
 | `public/data/bus_routes/*.json`, `bus_stops.json` | İETT güzergah geometrisi ve durak → hat dizini |
 | `public/data/rail_ridership.json` | İstasyon başına hafta içi medyan günlük giriş (İBB açık veri, en yeni yıl) |
-| `GET /api/bus/{code}/history` | Backend: son 14 günün sefer/iptal/dakiklik özeti ve saat bazlı gerçek sefer süreleri |
 | `GET /api/forecast/{code}` | Saatlik tahmin (pano için ~21 hat paralel, önbellekli) |
 
 ## 7. Canlı veri (v3.2)
@@ -118,18 +116,8 @@ nereye kadar gittiği yazılır.
 `public/data/bus_stops.json`, `scripts/build-bus-stops.mjs` ile üretilen durak → hat dizinidir
 (13 bin durak; İETT'nin GTFS `stop_times` dosyası 1.048.576 satırda kesik olduğu için canlı servisten
 türetildi). Statik dosyalar (`bus_stops`, `bus_routes`, `metro_topology`, `rail_ridership`) her ayın 3'ünden
-itibaren İstanbul'daki PC'de yeniden üretilir (`refresh/README.md`); bozuk ya da eskisinden çok farklı bir indirme
+itibaren yeniden üretilir (`refresh/README.md`); bozuk ya da eskisinden çok farklı bir indirme
 eski veriyi ezmez, değişiklik varsa main'e commit atılır ve Vercel yayınlar.
-
-**Sefer arşivi (backend).** `GetIettArsivGorev_json` bir günün tüm seferlerini verir (~55 bin satır, 20 MB:
-hat, depar, araç, planlanan/gerçek kalkış ve bitiş; durum `T` tamamlandı, `I` iptal). Backend her gece
-(03:40'tan itibaren saatlik, gün gelene kadar) dünü indirip hat başına özetler ve `bus_line_days`
-tablosuna yazar; açılışta eksik son 14 günü doldurur. Hat sayfasındaki **Güvenilirlik** bloğu (ilk duraktan
-±3 dk içinde kalkış oranı, iptaller, yolculuk) ve varış süreleri bu tablodan gelir.
-
-**Günlük yolculuk arşivi.** İETT'nin ilk 50 hat için yayımladığı günlük yolculuk sayıları (2023-04-27'den beri)
-backend'de `iett_daily_journeys` tablosunda tutulur (açılışta eksik günler doldurulur, her gece dün eklenir) ve
-`GET /api/bus/journeys.csv` ile indirilebilir. Tahmin modeli bu veriyle güncellenmez; araştırma için saklanır.
 
 **Durak olanakları.** `bus_stops.json` her durak için kapalı durak / akıllı ekran / engelli erişimi bitlerini de taşır
 (`GetDurak_json`); durak sayfasında başlıkta gösterilir. Durak sayfasındaki hatlar en yakın varışa göre sıralanır.
@@ -137,8 +125,7 @@ backend'de `iett_daily_journeys` tablosunda tutulur (açılışta eksik günler 
 **Sıradaki trenler.** İstasyon kartı ve "yakınındaki istasyonlar" listesi, Metro İstanbul'un `GetTimeTable` servisinden
 o günün kalkışlarını alır (`/api/live/metro/departures/{istasyonId}`, 30 dk önbellek) ve her yön için sıradaki treni gösterir.
 
-**Varış süresi.** Bir yönün uçtan uca süresi, geçen haftanın aynı günündeki gerçek sefer sürelerinin
-o saatteki medyanıdır (yoksa İETT'nin planlı süresi). Araç en yakın durağına yerleştirilir; bir durağa
+**Varış süresi.** Araç en yakın durağına yerleştirilir; bir durağa
 kalan süre, duraklar boyunca kalan mesafenin toplam mesafeye oranıyla ölçeklenir. İlk durakta bekleyen
 araç planlı bir sonraki kalkışta çıkar varsayılır; kısa sefer yapan araç yalnızca deparının geçtiği
 duraklar için sayılır.

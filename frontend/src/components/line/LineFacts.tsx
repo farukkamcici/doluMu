@@ -8,8 +8,8 @@ import type { BusLineInfo, MetroLine } from '@/lib/live/types';
 interface LineFactsProps {
   metroLine: MetroLine | null;
   busInfo: BusLineInfo | null;
-  /** Bus running time end to end, minutes: recorded for this hour (`live`) or İETT's planned time. */
-  busTrip?: { minutes: number; live: boolean } | null;
+  /** İETT's planned running time of a bus line end to end, minutes. */
+  busTrip?: number | null;
 }
 
 /** Line "fact sheet": length, trip time, hours, frequency, riders, fare. */
@@ -30,7 +30,7 @@ export function LineFacts({ metroLine, busInfo, busTrip }: LineFactsProps) {
   const items: [string, ReactNode][] = [];
   if (lengthKm) items.push([t('length'), t('km', { n: n.format(lengthKm) })]);
   if (f?.tripMinutes) items.push([t('trip'), t('min', { n: n.format(f.tripMinutes) })]);
-  else if (busTrip) items.push([busTrip.live ? t('tripNow') : t('trip'), t('min', { n: n.format(Math.round(busTrip.minutes)) })]);
+  else if (busTrip) items.push([t('trip'), t('min', { n: n.format(Math.round(busTrip)) })]);
   if (metroLine?.firstTime) items.push([t('hours'), `${metroLine.firstTime}–${metroLine.lastTime}`]);
   if (f?.dailyRiders) items.push([t('riders'), n.format(f.dailyRiders)]);
   if (f?.vehicles) items.push([t('vehicles'), n.format(f.vehicles)]);

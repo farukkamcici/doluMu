@@ -66,17 +66,6 @@ export function useSchedule(code: string | null, enabled = true) {
   });
 }
 
-/** Last two weeks of a bus line's punctuality and running times (backend, from İETT's archive). */
-export function useBusHistory(code: string | null, enabled = true) {
-  return useQuery({
-    queryKey: ['bus-history', code],
-    queryFn: () => api.getBusHistory(code!),
-    enabled: !!code && enabled,
-    staleTime: HOUR,
-    retry,
-  });
-}
-
 export function useCapacity(code: string | null, enabled = true) {
   return useQuery({
     queryKey: ['capacity', code],

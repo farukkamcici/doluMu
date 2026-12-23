@@ -178,7 +178,7 @@
     "about": "Hakkında",
     "aboutBody": "DoluMu, İstanbul’daki toplu taşıma hatları için saatlik kalabalık tahmini ve canlı hat bilgisi sunan bağımsız bir projedir. İBB veya işletmelerle resmi bir bağı yoktur.",
     "sources": "Veri kaynakları",
-    "sourcesBody": "İBB Açık Veri Portalı (saatlik yolcu verisi, raylı sistem istasyon yolcu sayıları; İBB Açık Veri Lisansı), Metro İstanbul (hat, istasyon, hizmet durumu, asansör/yürüyen merdiven arızaları, ücretler), İETT (hat listesi, duraklar, güzergahlar, canlı araç konumları, sefer arşivi, tarifeler, duyurular), İSPARK (otopark doluluğu), Open-Meteo (hava durumu), İBB UYM (trafik endeksi), OpenStreetMap / OpenFreeMap (harita, Marmaray istasyonları).",
+    "sourcesBody": "İBB Açık Veri Portalı (saatlik yolcu verisi, raylı sistem istasyon yolcu sayıları; İBB Açık Veri Lisansı), Metro İstanbul (hat, istasyon, hizmet durumu, asansör/yürüyen merdiven arızaları, ücretler), İETT (hat listesi, duraklar, güzergahlar, canlı araç konumları, tarifeler, duyurular), İSPARK (otopark doluluğu), Open-Meteo (hava durumu), İBB UYM (trafik endeksi), OpenStreetMap / OpenFreeMap (harita, Marmaray istasyonları).",
     "data": "Verilerin",
     "dataDesc": "Favoriler ve son aramalar yalnızca bu cihazda saklanır.",
     "clearFavorites": "Favorileri temizle",
@@ -262,8 +262,6 @@
   "facts": {
     "title": "Hat künyesi",
     "length": "Uzunluk",
-    "stations": "İstasyon",
-    "stops": "Durak",
     "trip": "Uçtan uca",
     "riders": "Günlük yolcu",
     "vehicles": "Araç",
@@ -275,9 +273,7 @@
     "fares": "Tüm ücretler",
     "faresTitle": "İstanbulkart ücretleri",
     "km": "{n} km",
-    "min": "{n} dk",
-    "source": "Kaynak: Metro İstanbul / İETT",
-    "tripNow": "Uçtan uca (şu saatte)"
+    "min": "{n} dk"
   },
   "bus": {
     "stopsCount": "{count} durak",
@@ -307,19 +303,6 @@
     "title": "Yakındaki İSPARK otoparkları",
     "free": "{empty} / {capacity} boş",
     "closed": "Kapalı"
-  },
-  "reliability": {
-    "title": "Güvenilirlik",
-    "days": "son {count} gün",
-    "onTime": "zamanında kalkış",
-    "yesterday": "dün",
-    "avg": "{count} günlük ortalama {pct}",
-    "summary": "Dün {trips} sefer · {cancelled} iptal",
-    "journeys": "{count} yolculuk",
-    "delay": "Kalkışlar planlanandan ortalama {min} dk geç.",
-    "early": "Kalkışlar planlanan saatte.",
-    "bar": "{date}: {pct} zamanında · {trips} sefer · {cancelled} iptal",
-    "note": "İlk duraktan, planlanan saate en fazla 3 dk sapmayla kalkan seferler. Kaynak: İETT sefer arşivi."
   },
   "legal": {
     "privacy": {

@@ -1,9 +1,9 @@
 const path = require('path');
 const withNextIntl = require('next-intl/plugin')('./src/i18n/request.js');
 
-// Live İBB data is served by the live server on the Hetzner server (../live), not by Vercel functions.
+// Live İBB data is served by the live server (../live), not by Vercel functions.
 const LIVE_API = 'https://ibb-transport.onthewifi.com/live';
-// The app API: the only place with fresh İBB data (İBB does not answer foreign servers, a feed from Istanbul fills it).
+// The app API: the only place with fresh İBB data (İBB does not answer foreign servers).
 // Through this domain its answers come from Vercel's cache, on the connection the page already has.
 const APP_API = 'https://ibb-transport.onthewifi.com/app/v1';
 

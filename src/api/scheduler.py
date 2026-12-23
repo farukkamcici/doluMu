@@ -6,7 +6,7 @@ Handles automated forecast generation and data cleanup
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
-from datetime import datetime, timedelta, date
+from datetime import datetime, timedelta, date, timezone
 from sqlalchemy.orm import Session
 import logging
 import traceback
@@ -17,7 +17,7 @@ from .models import DailyForecast, JobExecution
 from .services.batch_forecast import run_daily_forecast_job
 from .services.metro_schedule_cache import metro_schedule_cache_service
 from .services.bus_schedule_cache import bus_schedule_cache_service
-from .services.iett_archive import sync_history
+from .services.unreachable import UNREACHABLE_LIMIT
 from .services import notifier
 from .state import get_model, get_feature_store, get_capacity_store
 
@@ -26,6 +26,9 @@ logger = logging.getLogger(__name__)
 # Global scheduler instance
 scheduler = AsyncIOScheduler(timezone="Europe/Istanbul")
 
+# Expected: ~500 lines × 24 hours = 12,000 records a day, with some tolerance
+MIN_DAILY_FORECASTS = 10000
+
 # Job execution tracking
 job_stats = {
     'daily_forecast': {'last_run': None, 'last_status': None, 'run_count': 0, 'error_count': 0},
@@ -33,7 +36,6 @@ job_stats = {
     'data_quality_check': {'last_run': None, 'last_status': None, 'run_count': 0, 'error_count': 0},
     'metro_schedule_prefetch': {'last_run': None, 'last_status': None, 'run_count': 0, 'error_count': 0},
     'bus_schedule_prefetch': {'last_run': None, 'last_status': None, 'run_count': 0, 'error_count': 0},
-    'iett_archive_sync': {'last_run': None, 'last_status': None, 'run_count': 0, 'error_count': 0},
 }
 
 metro_cache_state: Dict[str, Optional[Dict]] = {
@@ -120,14 +122,14 @@ def generate_daily_forecast(target_date: Optional[date] = None, num_days: int = 
             scheduler.add_job(
                 generate_daily_forecast,
                 'date',
-                run_date=datetime.now() + timedelta(seconds=retry_delay),
+                run_date=datetime.now(timezone.utc) + timedelta(seconds=retry_delay),
                 args=[target_date, num_days, retry_count + 1],
                 id=f'daily_forecast_retry_{retry_count + 1}',
                 replace_existing=True
             )
         else:
             logger.critical(f"🚨 Daily forecast FAILED after {max_retries} attempts for {target_date}")
-            # TODO: Send alert notification (email, Slack, etc.)
+        raise  # or the scheduler logs "executed successfully"
 
 
 # ============================================================================
@@ -206,6 +208,7 @@ def cleanup_old_forecasts(days_to_keep: int = 3):
             job_log.end_time = datetime.now()
             job_log.error_message = str(e)[:1000]
             db.commit()
+        raise
     finally:
         db.close()
 
@@ -257,38 +260,24 @@ def data_quality_check():
                     DailyForecast.date == check_date
                 ).count()
                 
-                # Expected: ~500 lines × 24 hours = 12,000 records
-                expected_min = 10000  # Allow some tolerance
-                
-                if forecast_count < expected_min:
-                    issue = f"Low forecast count for {check_date}: {forecast_count} (expected >{expected_min})"
+                if forecast_count < MIN_DAILY_FORECASTS:
+                    issue = f"Low forecast count for {check_date}: {forecast_count} (expected >{MIN_DAILY_FORECASTS})"
                     issues.append(issue)
                     logger.warning(f"⚠️  {issue}")
                 else:
                     logger.info(f"✅ {check_date}: {forecast_count} forecasts (OK)")
-            
-            # Check for future forecast gaps
-            future_dates = [date.today() + timedelta(days=i) for i in range(1, 4)]
-            for future_date in future_dates:
-                count = db.query(DailyForecast).filter(
-                    DailyForecast.date == future_date
-                ).count()
-                
-                if count == 0:
-                    issue = f"Missing forecasts for {future_date}"
-                    issues.append(issue)
-                    logger.warning(f"⚠️  {issue}")
             
             # Summary
             job_stats[job_name]['last_run'] = datetime.now()
             job_stats[job_name]['run_count'] += 1
             
             # Update job log
-            job_log.status = "SUCCESS" if not issues else "SUCCESS"
+            job_log.status = "FAILED" if issues else "SUCCESS"
             job_log.end_time = datetime.now()
             job_log.records_processed = len(issues)
-            job_log.job_metadata["issues"] = issues[:10]  # Store first 10 issues
-            job_log.job_metadata["total_issues"] = len(issues)
+            job_log.error_message = "; ".join(issues)[:1000] or None
+            # A new dict: SQLAlchemy does not notice a change inside the old one.
+            job_log.job_metadata = {**job_log.job_metadata, "issues": issues[:10], "total_issues": len(issues)}
             db.commit()
             
             if issues:
@@ -317,6 +306,10 @@ def data_quality_check():
                 db_err.commit()
             finally:
                 db_err.close()
+        raise
+
+    if issues:
+        raise RuntimeError(f"Data quality check found {len(issues)} issues")
 
 
 # ============================================================================
@@ -337,7 +330,7 @@ def prefetch_metro_schedules(target_date: Optional[date] = None, force: bool = F
             job_log = JobExecution(
                 job_type="metro_schedule_prefetch",
                 target_date=target,
-                status="SUCCESS",
+                status="SKIPPED",
                 start_time=datetime.now(),
                 end_time=datetime.now(),
                 records_processed=0,
@@ -389,15 +382,17 @@ def prefetch_metro_schedules(target_date: Optional[date] = None, force: bool = F
 
         # Update job log
         failed = int(result.get('failed', 0) or 0)
-        job_log.status = "SUCCESS" if failed == 0 else "FAILED"
+        job_log.status = "SUCCESS" if failed == 0 and result.get('total_pairs') else "FAILED"
         job_log.end_time = datetime.now()
         job_log.records_processed = result.get('cached', 0)
-        job_log.job_metadata.update({
+        # A new dict: SQLAlchemy does not notice a change inside the old one.
+        job_log.job_metadata = {
+            **job_log.job_metadata,
             "total_pairs": result.get('total_pairs', 0),
             "cached": result.get('cached', 0),
             "failed": result.get('failed', 0),
             "skipped": result.get('skipped', 0)
-        })
+        }
         db.commit()
 
         job_stats[job_name]['last_run'] = datetime.now()
@@ -420,6 +415,8 @@ def prefetch_metro_schedules(target_date: Optional[date] = None, force: bool = F
             _cancel_metro_retry_job()
             logger.info("✅ [CRON] Metro timetables cached for all %s pairs", result.get('total_pairs'))
 
+        if not result.get('cached') and not result.get('skipped'):
+            raise RuntimeError(f"no metro timetable fetched, {failed} failed")
         return result
 
     except Exception as exc:
@@ -453,7 +450,10 @@ def retry_failed_metro_pairs():
     db = SessionLocal()
     try:
         resolutions = []
+        unreachable = 0
         for key, info in list(pending.items()):
+            if unreachable == UNREACHABLE_LIMIT:
+                break
             result = metro_schedule_cache_service.refresh_single_pair(
                 db,
                 station_id=info['station_id'],
@@ -462,9 +462,11 @@ def retry_failed_metro_pairs():
                 force=True
             )
 
+            unreachable = unreachable + 1 if result.get('unreachable') else 0
             if result.get('status') == 'success':
                 resolutions.append(key)
             else:
+                pending[key] = pending.pop(key)  # to the back, or the same few unreachable ones end every retry
                 info['attempts'] = info.get('attempts', 0) + 1
                 info['last_error'] = result.get('error')
                 if info['attempts'] >= 10:
@@ -540,7 +542,7 @@ def trigger_metro_prefetch_now(target_date: Optional[date] = None, force: bool =
     scheduler.add_job(
         prefetch_metro_schedules,
         'date',
-        run_date=datetime.now(),
+        run_date=datetime.now(timezone.utc),
         args=[target_date, force],
         id='manual_metro_prefetch',
         replace_existing=True
@@ -551,7 +553,7 @@ def trigger_single_metro_pair_refresh(station_id: int, direction_id: int, valid_
     scheduler.add_job(
         refresh_single_metro_pair_job,
         'date',
-        run_date=datetime.now(),
+        run_date=datetime.now(timezone.utc),
         args=[station_id, direction_id, valid_for],
         id=f'metro_pair_refresh_{station_id}_{direction_id}',
         replace_existing=True
@@ -577,6 +579,11 @@ def refresh_single_metro_pair_job(station_id: int, direction_id: int, valid_for:
 # ============================================================================
 # JOB 5: BUS SCHEDULE PREFETCH
 # ============================================================================
+
+def bus_timetables_fell_short(ready: int, total: int) -> bool:
+    """A few lines never have a timetable. Without one, or with more than a tenth missing, the work is not done."""
+    return not ready or ready * 10 < total * 9
+
 
 def prefetch_bus_schedules(target_date: Optional[date] = None, num_days: int = 2, force: bool = False):
     """Fetch and persist IETT planned schedules for all bus lines.
@@ -647,15 +654,19 @@ def prefetch_bus_schedules(target_date: Optional[date] = None, num_days: int = 2
             "failed_lines": failed_lines,
         }
 
-        job_log.status = "SUCCESS"
+        ready = combined['stored'] + combined['skipped']
+        fell_short = bus_timetables_fell_short(ready, ready + combined['failed'])
+        job_log.status = "FAILED" if fell_short else "SUCCESS"
         job_log.end_time = datetime.now()
         job_log.records_processed = combined.get('stored', 0)
-        job_log.job_metadata.update({
+        # A new dict: SQLAlchemy does not notice a change inside the old one.
+        job_log.job_metadata = {
+            **job_log.job_metadata,
             "total_lines": combined.get('total_lines', 0),
             "stored": combined.get('stored', 0),
             "failed": combined.get('failed', 0),
             "skipped": combined.get('skipped', 0),
-        })
+        }
         db.commit()
 
         job_stats[job_name]['last_run'] = datetime.now()
@@ -678,6 +689,8 @@ def prefetch_bus_schedules(target_date: Optional[date] = None, num_days: int = 2
             _cancel_bus_retry_job()
             logger.info("✅ [CRON] Bus schedules cached for all %s lines", result.get('total_lines'))
 
+        if fell_short:
+            raise RuntimeError(f"{ready} bus timetables ready, {combined['failed']} failed")
         return combined
 
     except Exception as exc:
@@ -706,7 +719,10 @@ def retry_failed_bus_lines():
     db = SessionLocal()
     try:
         resolved = []
+        unreachable = 0
         for key, info in list(pending.items()):
+            if unreachable == UNREACHABLE_LIMIT:
+                break
             line_code = info.get('line_code')
             valid_for_str = info.get('valid_for')
             if not line_code or not valid_for_str:
@@ -721,9 +737,11 @@ def retry_failed_bus_lines():
                 force=True
             )
 
+            unreachable = unreachable + 1 if result.get('unreachable') else 0
             if result.get('status') == 'success':
                 resolved.append(key)
             else:
+                pending[key] = pending.pop(key)  # to the back, or the same few unreachable ones end every retry
                 info['attempts'] = info.get('attempts', 0) + 1
                 info['last_error'] = result.get('error')
                 if info['attempts'] >= 10:
@@ -742,7 +760,9 @@ def retry_failed_bus_lines():
 
 
 def _set_pending_bus_lines(failed_lines: List[Dict]):
-    pending = bus_cache_state.get('pending_lines') or {}
+    # Days that are over are not fetched any more; without this the list grows for as long as İETT is away.
+    today = bus_schedule_cache_service.today_istanbul().isoformat()
+    pending = {k: v for k, v in (bus_cache_state.get('pending_lines') or {}).items() if (v.get('valid_for') or '') >= today}
     for row in failed_lines:
         line_code = row.get('line_code')
         valid_for = row.get('valid_for')
@@ -799,7 +819,7 @@ def trigger_bus_prefetch_now(target_date: Optional[date] = None, num_days: int =
     scheduler.add_job(
         prefetch_bus_schedules,
         'date',
-        run_date=datetime.now(),
+        run_date=datetime.now(timezone.utc),
         args=[target_date, num_days, force],
         id='manual_bus_prefetch',
         replace_existing=True
@@ -810,7 +830,7 @@ def trigger_single_bus_line_refresh(line_code: str, target_date: Optional[date] 
     scheduler.add_job(
         refresh_single_bus_line_job,
         'date',
-        run_date=datetime.now(),
+        run_date=datetime.now(timezone.utc),
         args=[line_code, target_date],
         id=f'bus_line_refresh_{line_code}',
         replace_existing=True
@@ -828,23 +848,6 @@ def refresh_single_bus_line_job(line_code: str, target_date: Optional[date] = No
         )
     finally:
         db.close()
-
-
-def sync_iett_archive():
-    """Store missing days of İETT's trip archive (no-op once yesterday is in)."""
-    job_name = 'iett_archive_sync'
-    try:
-        stored = sync_history()
-        job_stats[job_name]['last_status'] = 'success'
-        if stored:
-            logger.info(f"✅ [CRON] İETT archive stored: {stored}")
-    except Exception as e:
-        job_stats[job_name]['error_count'] += 1
-        job_stats[job_name]['last_status'] = 'failed'
-        logger.error(f"❌ [CRON] İETT archive sync failed: {e}")
-    finally:
-        job_stats[job_name]['last_run'] = datetime.now()
-        job_stats[job_name]['run_count'] += 1
 
 
 # ============================================================================
@@ -910,17 +913,6 @@ def start_scheduler():
         name="Verify Data Quality",
         replace_existing=True,
         misfire_grace_time=3600
-    )
-
-    # JOB 6: Yesterday's İETT trip archive (published overnight; retried hourly until it lands)
-    scheduler.add_job(
-        sync_iett_archive,
-        trigger=CronTrigger(hour="3-11", minute=40, timezone="Europe/Istanbul"),
-        id="iett_archive_sync",
-        name="Store İETT Trip Archive",
-        replace_existing=True,
-        misfire_grace_time=3600,
-        coalesce=True
     )
 
     # Mobile app notifications: bus alarms (30 s), disruptions/outages (2 min), housekeeping (daily)
@@ -1025,7 +1017,7 @@ def trigger_forecast_now(target_date: Optional[date] = None, num_days: int = 2):
     scheduler.add_job(
         generate_daily_forecast,
         'date',
-        run_date=datetime.now(),
+        run_date=datetime.now(timezone.utc),
         args=[target_date, num_days],
         id='manual_forecast_trigger',
         replace_existing=True
@@ -1038,7 +1030,7 @@ def trigger_cleanup_now(days_to_keep: int = 3):
     scheduler.add_job(
         cleanup_old_forecasts,
         'date',
-        run_date=datetime.now(),
+        run_date=datetime.now(timezone.utc),
         args=[days_to_keep],
         id='manual_cleanup_trigger',
         replace_existing=True
@@ -1051,7 +1043,7 @@ def trigger_quality_check_now():
     scheduler.add_job(
         data_quality_check,
         'date',
-        run_date=datetime.now(),
+        run_date=datetime.now(timezone.utc),
         id='manual_quality_check_trigger',
         replace_existing=True
     )

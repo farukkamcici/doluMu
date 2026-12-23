@@ -1,5 +1,5 @@
-// Loaded before each of the four build scripts (node --import). It replaces fetch(), their only way out, because they run
-// in a home network and one of them downloads from an address that it reads out of an answer:
+// Loaded before each of the four build scripts (node --import). It replaces fetch(), their only way out, because
+// one of them downloads from an address that it reads out of an answer:
 // only the two İBB hosts over HTTPS, only public addresses, no redirects, 200 or an error, a size limit, one request a second.
 import dns from 'node:dns';
 import https from 'node:https';

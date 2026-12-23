@@ -114,25 +114,8 @@ class BusScheduleCache(Base):
     )
 
 
-class BusLineDay(Base):
-    """What a bus line actually did on one day, from İETT's trip archive (GetIettArsivGorev)."""
-    __tablename__ = "bus_line_days"
-
-    date = Column(Date, primary_key=True)
-    line_code = Column(String, primary_key=True, index=True)
-    trips = Column(Integer, nullable=False)
-    completed = Column(Integer, nullable=False)
-    cancelled = Column(Integer, nullable=False)
-    median_delay_min = Column(Float, nullable=True)
-    on_time_share = Column(Float, nullable=True)
-    # Journeys that day; İETT only publishes the 50 busiest lines (GetIettYolculukHat).
-    journeys = Column(Integer, nullable=True)
-    # Median actual running time per route variant and start hour: {"500T_G_D0": {"7": 96.5}}.
-    trip_minutes = Column(JSON, nullable=False, default=dict)
-
-
 class IettDailyJourneys(Base):
-    """Journeys per day for İETT's 50 busiest lines (GetIettYolculukHat, published since 2023-04-27)."""
+    """Journeys per day for İETT's 50 busiest lines (GetIettYolculukHat): 2023-04-27 to 2026-10-17, when the source stopped."""
     __tablename__ = "iett_daily_journeys"
 
     date = Column(Date, primary_key=True)

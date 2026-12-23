@@ -18,10 +18,9 @@ import { ApiError, type Direction } from '@/lib/api';
 import { buildDayProfile } from '@/lib/crowd';
 import { RAIL_COLORS, isMetroTopologyLine, modeOf } from '@/lib/lines';
 import { lineEntries, lineStations, type NetworkLine, type NetworkStation } from '@/lib/network';
-import { useBusHistory, useForecast, useLine, useLineStatus, useSchedule } from '@/lib/queries';
+import { useForecast, useLine, useLineStatus, useSchedule } from '@/lib/queries';
 import { routeThroughStops, useBusRoutes } from '@/lib/live/routes';
 import { useBusLine, useRailRidership } from '@/lib/live/client';
-import { fullRunMinutes } from '@/lib/live/eta';
 import { addDays } from '@/lib/time';
 import { usePrefs } from '@/store/prefs';
 import { useNow } from '@/hooks/useNow';
@@ -36,7 +35,6 @@ import { AlertsBanner } from './AlertsBanner';
 import { StationStrip } from './StationStrip';
 import { BusStops } from './BusStops';
 import { LineFacts } from './LineFacts';
-import { Reliability } from './Reliability';
 import { FavoriteButton, ShareButton } from './LineActions';
 
 const DIRECTIONS: Direction[] = ['G', 'D'];
@@ -110,7 +108,6 @@ export function LineScreen({ code }: { code: string }) {
   const todayForecast = useForecast(known, now.date, direction);
   const status = useLineStatus(known, direction);
   const routes = useBusRoutes(busLike ? code : null);
-  const history = useBusHistory(busLike ? code : null);
   const ridership = useRailRidership(!busLike);
   const network = useNetwork();
   const metroLine = network.metro?.lines.find((l) => l.code === (code === 'M1' ? 'M1A' : code)) ?? null;
@@ -150,7 +147,6 @@ export function LineScreen({ code }: { code: string }) {
     return lineStations(code, network.metro, network.marmaray, network.stations);
   }, [busLike, liveDirection, code, network.metro, network.marmaray, network.stations]);
 
-  const recorded = busLike && fullRunMinutes(history.data?.tripMinutes, undefined, direction, now.hour);
   const entries = useMemo(
     () => (busLike ? null : lineEntries(code, ownStations, network.metro, ridership.data)),
     [busLike, code, ownStations, network.metro, ridership.data],
@@ -346,21 +342,11 @@ export function LineScreen({ code }: { code: string }) {
               metroLine={metroLine}
               busInfo={liveInfo}
               busTrip={
-                recorded
-                  ? { minutes: recorded, live: true }
-                  : // The planned running time only holds while the variant still matches today's stops.
-                    ownRoute?.variant?.durationS && ownRoute.coverage >= 0.95
-                    ? { minutes: ownRoute.variant.durationS / 60, live: false }
-                    : null
+                // The planned running time only holds while the variant still matches today's stops.
+                ownRoute?.variant?.durationS && ownRoute.coverage >= 0.95 ? ownRoute.variant.durationS / 60 : null
               }
             />
           </Block>
-
-          {busLike && history.data?.days.length ? (
-            <Block>
-              <Reliability history={history.data} />
-            </Block>
-          ) : null}
 
           {inDb ? (
             <Block>

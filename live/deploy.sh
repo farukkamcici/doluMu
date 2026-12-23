@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Ships the committed live server (HEAD) to the Hetzner server and rebuilds it there.
-# Usage: live/deploy.sh [ssh-target]   (default root@65.21.51.249)
+# Ships the committed live server (HEAD) to the server and rebuilds it there.
+# Usage: live/deploy.sh SSH-TARGET
 set -euo pipefail
-target="${1:-root@65.21.51.249}"
+target="${1:?usage: live/deploy.sh SSH-TARGET}"
 dir=/opt/dolumu/live-web
 cd "$(git rev-parse --show-toplevel)"
 rev=$(git rev-parse --short HEAD)

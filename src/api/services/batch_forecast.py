@@ -83,6 +83,7 @@ def run_daily_forecast_job(
 
         all_forecasts_to_insert = []
         total_processed_count = 0
+        empty_days = []
         
         # Process each day
         for day_offset in range(num_days):
@@ -255,6 +256,8 @@ def run_daily_forecast_job(
                 
             all_forecasts_to_insert.extend(forecasts_to_insert)
             total_processed_count += len(forecasts_to_insert)
+            if not forecasts_to_insert:
+                empty_days.append(date_str)
 
         # Bulk Upsert
         if all_forecasts_to_insert:
@@ -274,8 +277,8 @@ def run_daily_forecast_job(
             db.execute(stmt)
             db.commit()
             logger.info(f"Successfully inserted {len(all_forecasts_to_insert)} records.")
-        else:
-            logger.info("No forecasts generated. Check calendar/weather data availability.")
+        if empty_days:  # the other days are stored
+            raise ValueError(f"No forecasts generated for {', '.join(empty_days)}. Check the line list and the weather data.")
 
         # 2. Update Job Log (SUCCESS)
         job_log.status = "SUCCESS"
