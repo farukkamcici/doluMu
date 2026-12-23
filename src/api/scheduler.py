@@ -6,7 +6,7 @@ Handles automated forecast generation and data cleanup
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
-from datetime import datetime, timedelta, date
+from datetime import datetime, timedelta, date, timezone
 from sqlalchemy.orm import Session
 import logging
 import traceback
@@ -25,6 +25,9 @@ logger = logging.getLogger(__name__)
 
 # Global scheduler instance
 scheduler = AsyncIOScheduler(timezone="Europe/Istanbul")
+
+# Expected: ~500 lines × 24 hours = 12,000 records a day, with some tolerance
+MIN_DAILY_FORECASTS = 10000
 
 # Job execution tracking
 job_stats = {
@@ -119,7 +122,7 @@ def generate_daily_forecast(target_date: Optional[date] = None, num_days: int = 
             scheduler.add_job(
                 generate_daily_forecast,
                 'date',
-                run_date=datetime.now() + timedelta(seconds=retry_delay),
+                run_date=datetime.now(timezone.utc) + timedelta(seconds=retry_delay),
                 args=[target_date, num_days, retry_count + 1],
                 id=f'daily_forecast_retry_{retry_count + 1}',
                 replace_existing=True
@@ -257,11 +260,8 @@ def data_quality_check():
                     DailyForecast.date == check_date
                 ).count()
                 
-                # Expected: ~500 lines × 24 hours = 12,000 records
-                expected_min = 10000  # Allow some tolerance
-                
-                if forecast_count < expected_min:
-                    issue = f"Low forecast count for {check_date}: {forecast_count} (expected >{expected_min})"
+                if forecast_count < MIN_DAILY_FORECASTS:
+                    issue = f"Low forecast count for {check_date}: {forecast_count} (expected >{MIN_DAILY_FORECASTS})"
                     issues.append(issue)
                     logger.warning(f"⚠️  {issue}")
                 else:
@@ -466,6 +466,7 @@ def retry_failed_metro_pairs():
             if result.get('status') == 'success':
                 resolutions.append(key)
             else:
+                pending[key] = pending.pop(key)  # to the back, or the same few unreachable ones end every retry
                 info['attempts'] = info.get('attempts', 0) + 1
                 info['last_error'] = result.get('error')
                 if info['attempts'] >= 10:
@@ -541,7 +542,7 @@ def trigger_metro_prefetch_now(target_date: Optional[date] = None, force: bool =
     scheduler.add_job(
         prefetch_metro_schedules,
         'date',
-        run_date=datetime.now(),
+        run_date=datetime.now(timezone.utc),
         args=[target_date, force],
         id='manual_metro_prefetch',
         replace_existing=True
@@ -552,7 +553,7 @@ def trigger_single_metro_pair_refresh(station_id: int, direction_id: int, valid_
     scheduler.add_job(
         refresh_single_metro_pair_job,
         'date',
-        run_date=datetime.now(),
+        run_date=datetime.now(timezone.utc),
         args=[station_id, direction_id, valid_for],
         id=f'metro_pair_refresh_{station_id}_{direction_id}',
         replace_existing=True
@@ -578,6 +579,11 @@ def refresh_single_metro_pair_job(station_id: int, direction_id: int, valid_for:
 # ============================================================================
 # JOB 5: BUS SCHEDULE PREFETCH
 # ============================================================================
+
+def bus_timetables_fell_short(ready: int, total: int) -> bool:
+    """A few lines never have a timetable. Without one, or with more than a tenth missing, the work is not done."""
+    return not ready or ready * 10 < total * 9
+
 
 def prefetch_bus_schedules(target_date: Optional[date] = None, num_days: int = 2, force: bool = False):
     """Fetch and persist IETT planned schedules for all bus lines.
@@ -648,9 +654,8 @@ def prefetch_bus_schedules(target_date: Optional[date] = None, num_days: int = 2
             "failed_lines": failed_lines,
         }
 
-        # A few lines never have a timetable. Without one, or with a tenth missing, the run did not do its work.
         ready = combined['stored'] + combined['skipped']
-        fell_short = not ready or combined['failed'] * 10 > ready + combined['failed']
+        fell_short = bus_timetables_fell_short(ready, ready + combined['failed'])
         job_log.status = "FAILED" if fell_short else "SUCCESS"
         job_log.end_time = datetime.now()
         job_log.records_processed = combined.get('stored', 0)
@@ -736,6 +741,7 @@ def retry_failed_bus_lines():
             if result.get('status') == 'success':
                 resolved.append(key)
             else:
+                pending[key] = pending.pop(key)  # to the back, or the same few unreachable ones end every retry
                 info['attempts'] = info.get('attempts', 0) + 1
                 info['last_error'] = result.get('error')
                 if info['attempts'] >= 10:
@@ -813,7 +819,7 @@ def trigger_bus_prefetch_now(target_date: Optional[date] = None, num_days: int =
     scheduler.add_job(
         prefetch_bus_schedules,
         'date',
-        run_date=datetime.now(),
+        run_date=datetime.now(timezone.utc),
         args=[target_date, num_days, force],
         id='manual_bus_prefetch',
         replace_existing=True
@@ -824,7 +830,7 @@ def trigger_single_bus_line_refresh(line_code: str, target_date: Optional[date] 
     scheduler.add_job(
         refresh_single_bus_line_job,
         'date',
-        run_date=datetime.now(),
+        run_date=datetime.now(timezone.utc),
         args=[line_code, target_date],
         id=f'bus_line_refresh_{line_code}',
         replace_existing=True
@@ -1011,7 +1017,7 @@ def trigger_forecast_now(target_date: Optional[date] = None, num_days: int = 2):
     scheduler.add_job(
         generate_daily_forecast,
         'date',
-        run_date=datetime.now(),
+        run_date=datetime.now(timezone.utc),
         args=[target_date, num_days],
         id='manual_forecast_trigger',
         replace_existing=True
@@ -1024,7 +1030,7 @@ def trigger_cleanup_now(days_to_keep: int = 3):
     scheduler.add_job(
         cleanup_old_forecasts,
         'date',
-        run_date=datetime.now(),
+        run_date=datetime.now(timezone.utc),
         args=[days_to_keep],
         id='manual_cleanup_trigger',
         replace_existing=True
@@ -1037,7 +1043,7 @@ def trigger_quality_check_now():
     scheduler.add_job(
         data_quality_check,
         'date',
-        run_date=datetime.now(),
+        run_date=datetime.now(timezone.utc),
         id='manual_quality_check_trigger',
         replace_existing=True
     )

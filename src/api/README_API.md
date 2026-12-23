@@ -1070,12 +1070,13 @@ if retry_queue:
 A run that did not do its work is `FAILED` in `job_executions` and raises, so the scheduler logs an error instead of "executed successfully":
 
 - **Timetables**: none fetched, or more than a tenth of the bus lines (any metro station) missing. After five lines or stations in a row
-  that could not be reached, the rest is not tried in this run.
+  that could not be reached, the rest is not tried in this run. A retry puts what failed at the back of its queue.
 - **Forecast**: a day without any forecast. **Quality check**: any issue.
 - `SKIPPED` is a job turned off on purpose (`METRO_CACHE_FREEZE`).
 
-`GET /api/health/jobs` (public) answers 200, or 503 with the names of the nightly jobs without a good run in the last 30 hours:
-`{"failing": ["bus_schedule_prefetch"]}`.
+`GET /api/health/jobs` (public) answers 200, or 503 with the names of the nightly jobs whose work is missing:
+`{"failing": ["bus_schedule_prefetch"]}`. It looks at the stored timetables and forecasts of the last night's days (until 06:00 the night
+before), so a retry or a start by hand that completed the work counts. Only the cleanup is read from `job_executions`.
 
 **Metrics Tracked**:
 ```python

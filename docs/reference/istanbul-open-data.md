@@ -224,4 +224,4 @@ Ulaşım için en işe yarar olanlar. Ad = `package_show?id=` değeri.
 | `iett_daily_journeys` (2023-04-27 – 2026-10-17) | `src/api/routers/bus_history.py` (`GET /api/bus/journeys.csv?line=&from=&to=`) |
 | İSPARK | `frontend/src/lib/live/city.ts` |
 | Trafik indeksi | `src/api/routers/traffic.py` |
-| Statik dosyalar | `frontend/scripts/build-bus-stops.mjs`, `build-bus-routes.mjs`, `build-metro-topology.mjs`, `build-rail-ridership.mjs` (her ay İstanbul'daki PC yeniler: `refresh/README.md`) |
+| Statik dosyalar | `frontend/scripts/build-bus-stops.mjs`, `build-bus-routes.mjs`, `build-metro-topology.mjs`, `build-rail-ridership.mjs` (`refresh/README.md`) |

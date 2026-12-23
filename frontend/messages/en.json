@@ -178,7 +178,7 @@
     "about": "About",
     "aboutBody": "DoluMu is an independent project offering hourly crowd forecasts and live line information for Istanbul public transport. It is not affiliated with İBB or the operators.",
     "sources": "Data sources",
-    "sourcesBody": "İBB Open Data Portal (hourly ridership, rail station ridership; İBB Open Data Licence), Metro İstanbul (lines, stations, service status, lift/escalator outages, fares), İETT (line list, stops, routes, live vehicle positions, trip archive, timetables, notices), İSPARK (car park occupancy), Open-Meteo (weather), İBB UYM (traffic index), OpenStreetMap / OpenFreeMap (map, Marmaray stations).",
+    "sourcesBody": "İBB Open Data Portal (hourly ridership, rail station ridership; İBB Open Data Licence), Metro İstanbul (lines, stations, service status, lift/escalator outages, fares), İETT (line list, stops, routes, live vehicle positions, timetables, notices), İSPARK (car park occupancy), Open-Meteo (weather), İBB UYM (traffic index), OpenStreetMap / OpenFreeMap (map, Marmaray stations).",
     "data": "Your data",
     "dataDesc": "Favourites and recent searches are stored only on this device.",
     "clearFavorites": "Clear favourites",
@@ -262,8 +262,6 @@
   "facts": {
     "title": "Line facts",
     "length": "Length",
-    "stations": "Stations",
-    "stops": "Stops",
     "trip": "End to end",
     "riders": "Daily riders",
     "vehicles": "Vehicles",
@@ -275,8 +273,7 @@
     "fares": "All fares",
     "faresTitle": "İstanbulkart fares",
     "km": "{n} km",
-    "min": "{n} min",
-    "source": "Source: Metro İstanbul / İETT"
+    "min": "{n} min"
   },
   "bus": {
     "stopsCount": "{count} stops",

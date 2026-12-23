@@ -2,7 +2,7 @@
 
 import logging
 import os
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -20,6 +20,7 @@ with patch.dict(os.environ, {"POSTGRES_PORT": "5432"}):
     from src.api.models import Base, DailyForecast, JobExecution, TransportLine
     from src.api.routers import bus_history, health
     from src.api.services import batch_forecast
+    from src.api.services.unreachable import SourceUnreachable
 
 LINES = 40
 NIGHTLY = ("bus_schedule_prefetch", "metro_schedule_prefetch", "daily_forecast", "cleanup_old_forecasts", "data_quality_check")
@@ -41,13 +42,13 @@ class JobTests(TestCase):
         for target, name, value in (
             (jobs, "SessionLocal", self.session),
             (batch_forecast, "SessionLocal", self.session),
-            (jobs.scheduler, "add_job", lambda *_, **__: type("Job", (), {"id": "retry"})),
+            (jobs.scheduler, "add_job", self.add_job),
             (jobs.scheduler, "remove_job", lambda *_: None),
             (self.buses, "retry_backoff_seconds", 0),
             (self.metro, "retry_backoff_seconds", 0),
             (self.metro, "freeze_cache", False),
             (self.metro, "get_station_direction_pairs", lambda: pairs),
-            (self.metro, "get_pair_metadata", lambda *_: {}),
+            (self.metro, "get_pair_metadata", lambda *_: {"line_code": "M2"}),
         ):
             patcher = patch.object(target, name, value)
             patcher.start()
@@ -58,6 +59,10 @@ class JobTests(TestCase):
         registry = patch("src.api.services.bus_schedule_cache.iett_registry.active_codes", return_value=None)
         registry.start()
         self.addCleanup(registry.stop)
+
+    def add_job(self, *_, **options):
+        self.added = options
+        return type("Job", (), {"id": "retry"})
 
     def log(self, job_type):
         with self.session() as db:
@@ -83,6 +88,45 @@ class JobTests(TestCase):
         with patch.object(self.buses.session, "post", side_effect=requests.ConnectTimeout("no route")) as post:
             jobs.retry_failed_bus_lines()
         self.assertLessEqual(post.call_count, 15)
+
+    def test_lines_behind_unreachable_ones_are_tried_the_next_time(self):
+        def bus(line_code):
+            asked.append(line_code)
+            if line_code < "L05":
+                raise SourceUnreachable("no route")
+            return [{"SGUNTIPI": d, "SYON": "G", "DT": "08:00"} for d in "ICP"]
+
+        def metro(station_id, _):
+            asked.append(station_id)
+            if station_id < 5:
+                raise SourceUnreachable("no route")
+            return {"Success": True}
+
+        today = date.today()
+        lines = [{"line_code": f"L{i:02}", "valid_for": today.isoformat()} for i in range(LINES)]
+        stations = [{"station_id": i, "direction_id": 1} for i in range(LINES)]
+        for service, fetch, retry, waiting, fill in (
+            (self.buses, bus, jobs.retry_failed_bus_lines, lambda: jobs.bus_cache_state["pending_lines"], lambda: jobs._set_pending_bus_lines(lines)),
+            (self.metro, metro, jobs.retry_failed_metro_pairs, lambda: jobs.metro_cache_state["pending_pairs"], lambda: jobs._set_pending_pairs(stations, today)),
+        ):
+            jobs.bus_cache_state["pending_lines"], jobs.metro_cache_state["current_valid_for"] = {}, today
+            fill()
+            with patch.object(service, "fetch_schedule_from_api", side_effect=fetch):
+                asked = []
+                retry()
+                self.assertEqual((len(asked), len(waiting())), (5, LINES))  # gives up early, as the source may be down
+                retry()
+                self.assertEqual(len(waiting()), 5)
+
+    def test_a_start_that_is_due_at_once_does_not_misfire_on_a_utc_host(self):
+        for start in (jobs.trigger_metro_prefetch_now, jobs.trigger_bus_prefetch_now, jobs.trigger_forecast_now, jobs.trigger_cleanup_now,
+                      jobs.trigger_quality_check_now, lambda: jobs.trigger_single_bus_line_refresh("L01"),
+                      lambda: jobs.trigger_single_metro_pair_refresh(1, 1)):
+            start()
+            self.assertLess(abs(self.added["run_date"] - datetime.now(timezone.utc)), timedelta(seconds=5))
+        with patch.object(jobs, "run_daily_forecast_job", return_value={"status": "failed"}), self.assertRaises(Exception):
+            jobs.generate_daily_forecast()
+        self.assertGreater(self.added["run_date"], datetime.now(timezone.utc))
 
     def bus_run(self, broken):
         def fetch(line_code):
@@ -165,23 +209,58 @@ class JobTests(TestCase):
         app.dependency_overrides[get_db] = lambda: self.session()
         return TestClient(app)
 
-    def test_health_names_the_jobs_without_a_good_run_since_yesterday(self):
-        def ran(job_type, status, hours):
-            with self.session() as db:
-                db.add(JobExecution(job_type=job_type, status=status, start_time=datetime.now() - timedelta(hours=hours)))
-                db.commit()
+    def failing(self):
+        with patch.object(health, "last_night", return_value=date.today(), create=True):
+            answer = self.client().get("/api/health/jobs")
+        self.assertEqual(answer.status_code, 503 if answer.json()["failing"] else 200)
+        return answer.json()["failing"]
 
-        for job in NIGHTLY:
-            ran(job, "SKIPPED" if job.startswith("metro") else "SUCCESS", 20)
-        self.assertEqual(self.client().get("/api/health/jobs").status_code, 200)
+    def metro_run(self):
+        with patch.object(self.metro, "fetch_schedule_from_api", return_value={"Success": True}):
+            jobs.prefetch_metro_schedules()
+
+    def test_health_names_the_jobs_whose_work_is_missing(self):
+        self.assertEqual(self.failing(), sorted(NIGHTLY))
+        self.bus_run(set())
+        self.metro_run()
+        self.forecasts(-1, 0, 1)
+        jobs.cleanup_old_forecasts()
+        self.assertEqual(self.failing(), [])
         with self.session() as db:
-            db.query(JobExecution).filter(JobExecution.job_type.in_(NIGHTLY[:3])).delete()
+            db.query(DailyForecast).filter(DailyForecast.date > date.today()).delete()
             db.commit()
-        ran(NIGHTLY[0], "RUNNING", 10)  # stuck
-        ran(NIGHTLY[1], "SUCCESS", 40)  # stopped
-        ran(NIGHTLY[2], "FAILED", 3)
-        answer = self.client().get("/api/health/jobs")
-        self.assertEqual((answer.status_code, answer.json()), (503, {"failing": sorted(NIGHTLY[:3])}))
+        self.assertEqual(self.failing(), ["daily_forecast", "data_quality_check"])
+
+    def test_health_counts_what_a_retry_stored_after_a_failed_run(self):
+        with patch.object(self.buses.session, "post", side_effect=requests.ConnectTimeout("no route")), self.assertRaises(RuntimeError):
+            jobs.prefetch_bus_schedules()
+        with patch("src.api.services.metro_schedule_cache.metro_api_client.post", side_effect=requests.ConnectTimeout("no route")):
+            with self.assertRaises(RuntimeError):
+                jobs.prefetch_metro_schedules()
+        self.assertLessEqual({"bus_schedule_prefetch", "metro_schedule_prefetch"}, set(self.failing()))
+        with patch.object(self.buses, "fetch_schedule_from_api", return_value=[]), \
+                patch.object(self.metro, "fetch_schedule_from_api", return_value={"Success": True}):
+            jobs.retry_failed_bus_lines()
+            jobs.retry_failed_metro_pairs()
+        self.assertTrue({"bus_schedule_prefetch", "metro_schedule_prefetch"}.isdisjoint(self.failing()))
+
+    def test_health_does_not_count_work_for_other_days(self):
+        self.forecasts(-9, -8)
+        with self.session() as db:
+            for job in NIGHTLY:
+                db.add(JobExecution(job_type=job, status="SUCCESS", start_time=datetime.now(), target_date=date.today() - timedelta(days=9)))
+            db.commit()
+        self.assertEqual(self.failing(), sorted(NIGHTLY))
+
+    def test_health_accepts_a_few_missing_bus_lines_and_a_frozen_metro(self):
+        self.bus_run({"L01"})
+        with patch.object(self.metro, "freeze_cache", True):
+            self.assertTrue({"bus_schedule_prefetch", "metro_schedule_prefetch"}.isdisjoint(self.failing()))
+
+    def test_health_gives_the_night_until_six(self):
+        for hour, minute, day in ((5, 59, 22), (6, 0, 23)):
+            now = datetime(2026, 12, 23, hour, minute, tzinfo=self.buses.tz)
+            self.assertEqual(health.last_night(now), date(2026, 12, day))
 
     def test_nothing_is_left_that_reads_the_dead_trip_archive(self):
         self.assertEqual(self.client().get("/api/bus/500T/history").status_code, 404)

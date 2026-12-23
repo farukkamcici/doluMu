@@ -1,6 +1,4 @@
-# Production stack on the Hetzner server, deployed by Dokploy from this repo (main).
-# Traefik (managed by Dokploy) terminates HTTPS and routes the domain to `api:8000`.
-# Secrets come from the Dokploy environment (same keys as .env).
+# Production stack: the engine and its database. Secrets come from the environment (same keys as .env).
 services:
   api:
     build: .

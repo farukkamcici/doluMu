@@ -446,7 +446,8 @@ class MetroScheduleCacheService:
         except RuntimeError as exc:
             return {
                 'status': 'failed',
-                'error': str(exc)
+                'error': str(exc),
+                'unreachable': isinstance(exc, SourceUnreachable)
             }
 
     # ------------------------------------------------------------------

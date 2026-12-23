@@ -445,6 +445,15 @@ class BusScheduleCacheService:
         }
 
 
+    def current_line_codes(self, db: Session, limit: Optional[int] = None) -> List[str]:
+        q = db.query(TransportLine.line_name).filter(TransportLine.transport_type_id == 1).order_by(TransportLine.line_name)
+        if limit:
+            q = q.limit(limit)
+        line_codes = [row[0] for row in q.all()]
+        # Lines İETT no longer runs return no timetable; asking for them only produces retries.
+        active = iett_registry.active_codes()
+        return line_codes if active is None else [c for c in line_codes if c in active]
+
     def prefetch_all_schedules(
         self,
         db: Session,
@@ -457,17 +466,7 @@ class BusScheduleCacheService:
         target = valid_for or self.today_istanbul()
         day_type = self.day_type_for_date(target)
 
-        q = db.query(TransportLine.line_name).filter(TransportLine.transport_type_id == 1).order_by(TransportLine.line_name)
-        if limit:
-            q = q.limit(limit)
-        line_codes = [row[0] for row in q.all()]
-        # Lines İETT no longer runs return no timetable; asking for them only produces retries.
-        active = iett_registry.active_codes()
-        if active is not None:
-            retired = [c for c in line_codes if c not in active]
-            if retired:
-                logger.info("Skipping %d retired bus lines in prefetch", len(retired))
-            line_codes = [c for c in line_codes if c in active]
+        line_codes = self.current_line_codes(db, limit)
 
         stats = {
             'target_date': target.isoformat(),

@@ -1,6 +1,4 @@
-# Runs on the Hetzner server in /opt/dolumu/live-web (deploy.sh), next to the Dokploy API stack.
-# Traefik (Dokploy's) routes https://ibb-transport.onthewifi.com/live/* here; everything else on
-# that host still goes to the API. IBB_PROXY_URL (optional, see egress.ts) is set in egress.conf there.
+# The live server in production (deploy.sh). IBB_PROXY_URL (optional, see egress.ts) is set in egress.conf there.
 services:
   live:
     build: ./src

@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Monthly refresh of the transit snapshots in frontend/public/data, from a machine in Türkiye (README.md).
+"""Monthly refresh of the transit snapshots in frontend/public/data (README.md).
 
     refresh.py STATE_DIR              fetch, check, commit, push, keep the issue; until the month is done
     refresh.py STATE_DIR --dry-run    fetch and check only
@@ -12,7 +12,7 @@ This process handles no downloaded data. Each step runs in its own sandbox and s
     commit    no network, no key          good/ -> repo/, unless main holds commits that are not released
     push      github.com, the deploy key  repo/ -> main
 
-The issue comes last, from this process with the PC's gh login.
+The issue comes last, from this process with the login of gh.
 """
 import fcntl
 import glob
@@ -352,12 +352,12 @@ def keep_issue(failing: dict[str, tuple[bool, str]], held: list[str], today: str
         return
     if not all(re.fullmatch(r"[0-9a-f]{40}", sha) for sha in held):
         raise Failed("unexpected commit name")
-    body = ["The monthly refresh on the PC (`refresh/README.md`) is not complete. The app keeps the old data.", ""]
+    body = ["The monthly refresh (`refresh/README.md`) is not complete. The app keeps the old data.", ""]
     for source, (retry, since) in failing.items():
         body.append(f"- **{source}**: {'could not be fetched' if retry else 'refused by the check'} (since {since})")
     if held:
         body += ["- Checked data waits, because no `released:` commit on `main` covers these yet:", *(f"  - {sha}" for sha in held)]
-    body += ["", f"Last try: {today}. The details are in the journal on the PC. The job updates this issue and closes it."]
+    body += ["", f"Last try: {today}. The job updates this issue and closes it."]
     if numbers:
         gh("issue", "edit", numbers[0], "--body", "\n".join(body))
     else:

@@ -12,7 +12,7 @@ mock.method(console, 'error', () => {});
 const said = () => console.error.mock.calls.at(-1).arguments[0];
 
 /** Replaces the network. The guard's own address check still runs, on `address`. */
-function answer({ status = 200, chunks = ['{"a":1}'], address = '94.55.0.1' } = {}) {
+function answer({ status = 200, chunks = ['{"a":1}'], address = '1.1.1.1' } = {}) {
   mock.method(dns, 'lookup', (_host, _options, done) => done(null, [{ address, family: 4 }]));
   return mock.method(https, 'request', (url, options, onResponse) => {
     const request = new EventEmitter();
@@ -33,7 +33,7 @@ test('an address outside the list is refused before any connection', async () =>
   assert.equal(request.mock.callCount(), 0);
 });
 
-test('a listed name that resolves to a home address is refused', async () => {
+test('a listed name that resolves to a private address is refused', async () => {
   for (const address of ['192.168.1.1', '10.0.0.1', '127.0.0.1', '172.20.0.1', '169.254.1.1', '100.100.0.1', '0.0.0.0', '224.0.0.1']) {
     answer({ address });
     await assert.rejects(fetch(API), /non-public/, address);

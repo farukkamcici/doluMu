@@ -1,5 +1,5 @@
 // The website's live İBB data (/api/live/* on the website, rewritten here by next.config.js).
-// It runs on the Hetzner server next to the API instead of as Vercel functions; the loaders are
+// It runs next to the API instead of as Vercel functions; the loaders are
 // the website's own (frontend/src/lib/live), bundled in by esbuild.
 import { serve } from '@hono/node-server';
 import { Hono, type Context } from 'hono';

@@ -26,7 +26,7 @@ Free, no account, in Turkish and English.
   weather forecast, calendar ───────────────────────►   engine: forecasts, once a night
 ```
 
-- **A job fetches.** The city's servers do not answer connections from abroad, so a small job inside Türkiye reads a fixed
+- **A job fetches.** The city's servers do not answer connections from abroad, so a small job reads a fixed
   list of public answers and passes them on.
 - **The server keeps.** It checks each answer and stores the last good one, so a page does not wait for the city's servers.
   Forecasts are computed once a night for every line and hour, and read from Postgres.

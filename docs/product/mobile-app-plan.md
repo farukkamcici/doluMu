@@ -12,7 +12,7 @@
 | Ücret | Ücretsiz. Reklam yok, uygulama içi satın alma yok. |
 | Hesap | **Yok.** Favoriler cihazda saklanır. Bildirimler için cihaz anonim bir kimlikle kaydolur. |
 | Siteyle ilişki | **Tamamen bağımsız.** Site sarmalanmaz, sitenin kodu ya da `/api/live/*` katmanı kullanılmaz. |
-| API | **Uygulamanın tek adresi: uygulama API'si (Vercel, ücretsiz).** Canlı İBB verisi, varış süresi, araç sınıflandırması ve ekran başına toplu yanıtlar burada. **Sunucu (Hetzner, FastAPI) motor olarak kalır:** tahmin modeli, veritabanı, arşivler, bildirim job'ları. Uygulama sunucuyu hiç görmez; tahminler ve bildirim kaydı uygulama API'si üzerinden geçer. |
+| API | **Uygulamanın tek adresi: uygulama API'si (Vercel, ücretsiz).** Canlı İBB verisi, varış süresi, araç sınıflandırması ve ekran başına toplu yanıtlar burada. **Sunucu (FastAPI) motor olarak kalır:** tahmin modeli, veritabanı, arşivler, bildirim job'ları. Uygulama sunucuyu hiç görmez; tahminler ve bildirim kaydı uygulama API'si üzerinden geçer. |
 | Kod | Ayrı repo **`farukkamcici/dolumu-mobile`** (gizli): `apps/mobile` (Expo), `apps/api` (Vercel), `packages/core` (ortak tipler ve saf mantık). Motor tarafındaki değişiklikler bu repoda (`ibb-transport`). |
 | Görsel dil | Mevcut **kâğıt & mürekkep** kimliği (Barlow, sinyal kırmızısı, hat renkleri), iOS desenleriyle yeniden kurulur. |
 | Stack | Expo SDK 57 · Expo Router · React Native 0.87 (New Architecture) · TypeScript strict · MapLibre RN 11 · Reanimated + Gesture Handler · @gorhom/bottom-sheet 5 · TanStack Query 5 · Zustand + MMKV · use-intl · expo-notifications · expo-haptics · expo-location · Sentry |
@@ -69,7 +69,7 @@ Kurallar:
 ```
 iPhone ──► Uygulama API'si (Vercel, apps/api, Hono)  ──►  İBB servisleri (Metro İstanbul, İETT, İSPARK)
                │  /v1/...  CDN önbellekli               ──►  Statik veri (GitHub: durak dizini, güzergahlar, topoloji)
-               └──────────────────────────────────────►  Motor (Hetzner, FastAPI + Postgres): tahmin, geçmiş,
+               └──────────────────────────────────────►  Motor (FastAPI + Postgres): tahmin, geçmiş,
                                                            cihaz/abonelik/alarm kaydı, bildirim job'ları ──► Expo Push
 ```
 
@@ -113,7 +113,7 @@ Hesaplanabilen her şey sunucuda hesaplanır.
 - Sözleşme: yanıt tipleri `packages/core`'da; API ve uygulama aynı tipleri kullanır, tip kontrolü uyumsuzluğu yakalar.
 - Uyumluluk: mağazadaki eski sürümler aylarca yaşar. `/v1` geriye uyumlu değişir; uyumu bozan
   değişiklik `/v2` olur. İstemci her istekte `X-App-Version` gönderir.
-- Adres: bugünkü dinamik DNS adresi kullanılır. Değişmesi gerekirse yeni adres uygulamaya EAS Update
+- Adres: Değişmesi gerekirse yeni adres uygulamaya EAS Update
   ile (mağaza incelemesi olmadan) gönderilebilsin diye adres derleme sırasında değil, JS yapılandırmasında tutulur.
 
 **Bildirim altyapısı (motor)**
@@ -227,7 +227,7 @@ Bunlar Apple hesabına giriş ve iki aşamalı doğrulama gerektirdiği için be
 | Risk | Önlem |
 |---|---|
 | Uygulama API'si ile sitedeki canlı veri kodunun zamanla ayrışması | Mantık `packages/core`'da; site ileride aynı API'ye geçebilir |
-| Küçük VPS'te (2 çekirdek, 3,7 GB) yük | Canlı trafik Vercel'de; sunucu yalnızca tahmin ve bildirim işleri yapar |
+| Sunucuda yük | Canlı trafik Vercel'de; sunucu yalnızca tahmin ve bildirim işleri yapar |
 | Vercel ücretsiz plan limitleri | CDN önbelleği; aşılırsa Pro plan ya da API'nin sunucuya taşınması (aynı TS kodu) |
 | MapLibre RN ile yeni RN sürümü uyumu | Faz 1'in ilk işi harita prototipi |
 | Bildirim gürültüsü | Yalnızca 3 tür, saatlik sınır, istasyon arıza bildirimleri varsayılan kapalı |

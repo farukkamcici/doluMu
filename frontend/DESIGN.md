@@ -116,7 +116,7 @@ nereye kadar gittiği yazılır.
 `public/data/bus_stops.json`, `scripts/build-bus-stops.mjs` ile üretilen durak → hat dizinidir
 (13 bin durak; İETT'nin GTFS `stop_times` dosyası 1.048.576 satırda kesik olduğu için canlı servisten
 türetildi). Statik dosyalar (`bus_stops`, `bus_routes`, `metro_topology`, `rail_ridership`) her ayın 3'ünden
-itibaren İstanbul'daki PC'de yeniden üretilir (`refresh/README.md`); bozuk ya da eskisinden çok farklı bir indirme
+itibaren yeniden üretilir (`refresh/README.md`); bozuk ya da eskisinden çok farklı bir indirme
 eski veriyi ezmez, değişiklik varsa main'e commit atılır ve Vercel yayınlar.
 
 **Durak olanakları.** `bus_stops.json` her durak için kapalı durak / akıllı ekran / engelli erişimi bitlerini de taşır
