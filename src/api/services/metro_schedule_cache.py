@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session, aliased
 from ..clients.metro_api import metro_api_client
 from ..models import MetroScheduleCache
 from .metro_service import metro_service
+from .unreachable import UNREACHABLE_LIMIT, SourceUnreachable
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +76,7 @@ class MetroScheduleCacheService:
         }
 
         last_error: Optional[str] = None
+        failure = RuntimeError
         for attempt in range(1, self.max_attempts + 1):
             try:
                 response = metro_api_client.post(
@@ -91,6 +93,7 @@ class MetroScheduleCacheService:
                 return data
             except (requests.Timeout, requests.RequestException, ValueError) as exc:
                 last_error = str(exc)
+                failure = SourceUnreachable if isinstance(exc, (requests.Timeout, requests.ConnectionError)) else RuntimeError
                 logger.warning(
                     "Metro API timetable fetch failed for station=%s direction=%s attempt=%s/%s: %s",
                     station_id,
@@ -102,7 +105,7 @@ class MetroScheduleCacheService:
                 if attempt < self.max_attempts:
                     time.sleep(self.retry_backoff_seconds * attempt)
 
-        raise RuntimeError(last_error or "Unknown Metro API failure")
+        raise failure(last_error or "Unknown Metro API failure")
 
     def store_schedule(
         self,
@@ -360,8 +363,8 @@ class MetroScheduleCacheService:
             'failed_pairs': []
         }
 
+        unreachable = 0
         for pair in pairs:
-            key = self._pair_key(pair['station_id'], pair['direction_id'])
             existing = db.query(MetroScheduleCache).filter(
                 MetroScheduleCache.station_id == pair['station_id'],
                 MetroScheduleCache.direction_id == pair['direction_id'],
@@ -374,6 +377,8 @@ class MetroScheduleCacheService:
                 continue
 
             try:
+                if unreachable == UNREACHABLE_LIMIT:
+                    raise SourceUnreachable('not tried: Metro İstanbul unreachable')
                 payload = self.fetch_schedule_from_api(pair['station_id'], pair['direction_id'])
                 self.store_schedule(
                     db,
@@ -388,7 +393,10 @@ class MetroScheduleCacheService:
                 )
                 stats['cached'] += 1
                 stats['stored'] += 1
+                unreachable = 0
             except RuntimeError as exc:
+                if unreachable < UNREACHABLE_LIMIT:
+                    unreachable = unreachable + 1 if isinstance(exc, SourceUnreachable) else 0
                 stats['failed'] += 1
                 stats['failed_pairs'].append({
                     'station_id': pair['station_id'],

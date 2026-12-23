@@ -23,6 +23,7 @@ from zoneinfo import ZoneInfo
 
 from ..models import BusScheduleCache, TransportLine
 from .iett_registry import iett_registry
+from .unreachable import UNREACHABLE_LIMIT, SourceUnreachable
 
 logger = logging.getLogger(__name__)
 
@@ -151,6 +152,7 @@ class BusScheduleCacheService:
         soap_body = self.SOAP_ENVELOPE_TEMPLATE.format(line_code=line_code)
 
         last_error: Optional[str] = None
+        failure = RuntimeError
         for attempt in range(1, self.max_attempts + 1):
             try:
                 resp = self.session.post(
@@ -165,6 +167,7 @@ class BusScheduleCacheService:
                 return parsed
             except (requests.Timeout, requests.RequestException, RuntimeError) as exc:
                 last_error = str(exc)
+                failure = SourceUnreachable if isinstance(exc, (requests.Timeout, requests.ConnectionError)) else RuntimeError
                 logger.warning(
                     "IETT schedule fetch failed for line=%s attempt=%s/%s: %s",
                     line_code,
@@ -177,7 +180,7 @@ class BusScheduleCacheService:
                     import time as _time
                     _time.sleep(self.retry_backoff_seconds * attempt)
 
-        raise RuntimeError(last_error or "Unknown IETT schedule failure")
+        raise failure(last_error or "Unknown IETT schedule failure")
 
     def build_filtered_payload(self, raw_data: List[Dict], *, target_date: date) -> Dict:
         """Filter raw rows by target_date day_type and build canonical response payload."""
@@ -476,6 +479,7 @@ class BusScheduleCacheService:
             'failed_lines': []
         }
 
+        unreachable = 0
         for line_code in line_codes:
             existing = db.query(BusScheduleCache).filter(
                 BusScheduleCache.line_code == line_code,
@@ -486,6 +490,10 @@ class BusScheduleCacheService:
 
             if existing and not force:
                 stats['skipped'] += 1
+                continue
+            if unreachable == UNREACHABLE_LIMIT:
+                stats['failed'] += 1
+                stats['failed_lines'].append({'line_code': line_code, 'error': 'not tried: İETT unreachable'})
                 continue
 
             try:
@@ -500,7 +508,9 @@ class BusScheduleCacheService:
                     status='SUCCESS'
                 )
                 stats['stored'] += 1
+                unreachable = 0
             except RuntimeError as exc:
+                unreachable = unreachable + 1 if isinstance(exc, SourceUnreachable) else 0
                 stats['failed'] += 1
                 error_msg = str(exc)
                 stats['failed_lines'].append({'line_code': line_code, 'error': error_msg})
@@ -563,7 +573,7 @@ class BusScheduleCacheService:
             )
             return {'status': 'success', 'record_id': record.id, 'valid_for': record.valid_for.isoformat(), 'day_type': day_type}
         except RuntimeError as exc:
-            return {'status': 'failed', 'error': str(exc)}
+            return {'status': 'failed', 'error': str(exc), 'unreachable': isinstance(exc, SourceUnreachable)}
 
 
 bus_schedule_cache_service = BusScheduleCacheService()

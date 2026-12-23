@@ -125,8 +125,8 @@ iett("FiloDurum/SeferGerceklesme.asmx", "GetHatOtoKonum_json", HatKodu="500T")
 
 | Servis · işlem | Ne verir | Durum |
 |---|---|---|
-| `ibb/ibb360.asmx` · `GetIettArsivGorev_json(Tarih=yyyyMMdd)` | Bir günün **gerçekleşen tüm seferleri** (~55 bin, 20 MB): hat, depar, araç, planlanan/gerçek kalkış, bitiş, durum (`T` tamamlandı, `I` iptal). En az 2024-11'e kadar geriye gidiyor. | ✅ ~5 sn |
-| `… GetIettYolculukHat_json(Tarih=yyyy-MM-dd)` | O gün **en yoğun 50 hattın** günlük yolculuk sayısı (saatlik değil). **2023-04-27'den** beri her gün. | ✅ |
+| `ibb/ibb360.asmx` · `GetIettArsivGorev_json(Tarih=yyyyMMdd)` | Bir günün **gerçekleşen tüm seferleri** (~55 bin, 20 MB): hat, depar, araç, planlanan/gerçek kalkış, bitiş, durum (`T` tamamlandı, `I` iptal). En az 2024-11'e kadar geriye gidiyor. | ❌ HTTP 500 (2026-12-23) |
+| `… GetIettYolculukHat_json(Tarih=yyyy-MM-dd)` | O gün **en yoğun 50 hattın** günlük yolculuk sayısı (saatlik değil). **2023-04-27'den** beri her gün. | ❌ HTTP 500 (2026-12-23) |
 | `AracAnaVeri/AracOzellik.asmx` · `GetAkarYakitToplamLitre_json(Yil, Ay)` | Günlük toplam yakıt tüketimi | ✅ |
 
 Kavramlar: **depar** = güzergah varyantı, kod biçimi `HAT_YÖN_D<no>` (ör. `19_G_D1610`); `D0` ana
@@ -221,7 +221,7 @@ Ulaşım için en işe yarar olanlar. Ad = `package_show?id=` değeri.
 |---|---|
 | Metro İstanbul | `frontend/src/lib/live/metro.ts`, `src/api/clients/metro_api.py` |
 | İETT canlı ve ana veri | `frontend/src/lib/live/iett.ts`, `src/api/services/iett_registry.py` |
-| İETT sefer arşivi | `src/api/services/iett_archive.py` (`bus_line_days`; ilk 50 hattın günlük yolculukları `iett_daily_journeys`, CSV: `GET /api/bus/journeys.csv?line=&from=&to=`) |
+| `iett_daily_journeys` (2023-04-27 – 2026-10-17) | `src/api/routers/bus_history.py` (`GET /api/bus/journeys.csv?line=&from=&to=`) |
 | İSPARK | `frontend/src/lib/live/city.ts` |
 | Trafik indeksi | `src/api/routers/traffic.py` |
 | Statik dosyalar | `frontend/scripts/build-bus-stops.mjs`, `build-bus-routes.mjs`, `build-metro-topology.mjs`, `build-rail-ridership.mjs` (her ay İstanbul'daki PC yeniler: `refresh/README.md`) |

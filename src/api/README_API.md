@@ -1028,19 +1028,14 @@ CREATE INDEX idx_line_search
 - **Function**: `data_quality_check()`
 - **Checks**:
   - All critical dates (T-1, T, T+1) have forecasts
-  - No missing hours (24 hours per line)
-  - Reasonable prediction values (no anomalies)
-  - Future forecast availability (T+2, T+3)
 
 **Output**:
 ```json
 {
   "issues": [
-    "Low forecast count for 2025-01-15: 9547 (expected >10000)",
-    "Missing forecasts for 2025-01-18"
+    "Low forecast count for 2025-01-15: 9547 (expected >10000)"
   ],
-  "total_issues": 2,
-  "status": "issues_found"
+  "total_issues": 1
 }
 ```
 
@@ -1071,6 +1066,16 @@ if retry_queue:
 - **Fallback**: Retry failed lines every 30 minutes (max 10 attempts)
 
 ### Job Monitoring
+
+A run that did not do its work is `FAILED` in `job_executions` and raises, so the scheduler logs an error instead of "executed successfully":
+
+- **Timetables**: none fetched, or more than a tenth of the bus lines (any metro station) missing. After five lines or stations in a row
+  that could not be reached, the rest is not tried in this run.
+- **Forecast**: a day without any forecast. **Quality check**: any issue.
+- `SKIPPED` is a job turned off on purpose (`METRO_CACHE_FREEZE`).
+
+`GET /api/health/jobs` (public) answers 200, or 503 with the names of the nightly jobs without a good run in the last 30 hours:
+`{"failing": ["bus_schedule_prefetch"]}`.
 
 **Metrics Tracked**:
 ```python

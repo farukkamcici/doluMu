@@ -308,7 +308,9 @@ The platform runs an **AsyncIOScheduler** (timezone: `Europe/Istanbul`) and sche
    - Maintains a rolling retention window (minimum 3 days).
 
 5. **Data quality check** (`data_quality_check`) — **04:30**
-   - Verifies forecast coverage, missing hours, and fallback rates.
+   - Verifies forecast coverage for yesterday, today and tomorrow.
+
+A run that brought nothing is `FAILED`; `GET /api/health/jobs` names such jobs (`src/api/README_API.md`, Job Monitoring).
 
 **Robustness features:**
 - `misfire_grace_time` (typically 1 hour) + `coalesce=True` to avoid duplicate backfills after downtime.

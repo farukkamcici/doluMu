@@ -276,8 +276,7 @@
     "faresTitle": "İstanbulkart fares",
     "km": "{n} km",
     "min": "{n} min",
-    "source": "Source: Metro İstanbul / İETT",
-    "tripNow": "End to end (this hour)"
+    "source": "Source: Metro İstanbul / İETT"
   },
   "bus": {
     "stopsCount": "{count} stops",
@@ -307,19 +306,6 @@
     "title": "İSPARK car parks nearby",
     "free": "{empty} of {capacity} free",
     "closed": "Closed"
-  },
-  "reliability": {
-    "title": "Reliability",
-    "days": "last {count} days",
-    "onTime": "on-time departures",
-    "yesterday": "yesterday",
-    "avg": "{count}-day average {pct}",
-    "summary": "Yesterday {trips} trips · {cancelled} cancelled",
-    "journeys": "{count} journeys",
-    "delay": "Departures ran {min} min late on average.",
-    "early": "Departures left on schedule.",
-    "bar": "{date}: {pct} on time · {trips} trips · {cancelled} cancelled",
-    "note": "Trips leaving the first stop within 3 minutes of plan. Source: İETT trip archive."
   },
   "legal": {
     "privacy": {

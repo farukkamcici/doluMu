@@ -276,8 +276,7 @@
     "faresTitle": "İstanbulkart ücretleri",
     "km": "{n} km",
     "min": "{n} dk",
-    "source": "Kaynak: Metro İstanbul / İETT",
-    "tripNow": "Uçtan uca (şu saatte)"
+    "source": "Kaynak: Metro İstanbul / İETT"
   },
   "bus": {
     "stopsCount": "{count} durak",
@@ -307,19 +306,6 @@
     "title": "Yakındaki İSPARK otoparkları",
     "free": "{empty} / {capacity} boş",
     "closed": "Kapalı"
-  },
-  "reliability": {
-    "title": "Güvenilirlik",
-    "days": "son {count} gün",
-    "onTime": "zamanında kalkış",
-    "yesterday": "dün",
-    "avg": "{count} günlük ortalama {pct}",
-    "summary": "Dün {trips} sefer · {cancelled} iptal",
-    "journeys": "{count} yolculuk",
-    "delay": "Kalkışlar planlanandan ortalama {min} dk geç.",
-    "early": "Kalkışlar planlanan saatte.",
-    "bar": "{date}: {pct} zamanında · {trips} sefer · {cancelled} iptal",
-    "note": "İlk duraktan, planlanan saate en fazla 3 dk sapmayla kalkan seferler. Kaynak: İETT sefer arşivi."
   },
   "legal": {
     "privacy": {
