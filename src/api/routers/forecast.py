@@ -112,9 +112,9 @@ class HourlyForecastResponse(BaseModel):
     predicted_value: Optional[float] = Field(None, ge=0, description="Predicted passenger count (null if out of service)")
     occupancy_pct: Optional[int] = Field(None, ge=0, le=100, description="Occupancy percentage (null if out of service or no trip leaves)")
     crowd_level: str = Field(..., description="Crowd level: Low, Medium, High, Very High, Unknown (no trip leaves), or Out of Service")
-    max_capacity: int = Field(..., ge=0, description="Capacity of the hour's trips")
+    max_capacity: int = Field(..., ge=0, description="Capacity of the hour's trips (Metrobüs: of all its codes together)")
     in_service: bool = Field(..., description="Whether the line is in service during this hour")
-    trips_per_hour: Optional[int] = Field(None, ge=0, description="Number of scheduled trips (G+D combined)")
+    trips_per_hour: Optional[int] = Field(None, ge=0, description="Number of scheduled trips of this line code (G+D combined; null if unknown)")
     vehicle_capacity: Optional[int] = Field(None, gt=0, description="Expected per-vehicle capacity")
 
     class Config:

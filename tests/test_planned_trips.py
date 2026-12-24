@@ -93,12 +93,29 @@ class PlannedTripsTests(TestCase):
         self.plan("340", trips=[50] * 24)  # another line
         rows = self.shown("34")
         # 100 seats in a bus, 200 in one of 34A; the riders of the three codes with a forecast.
-        self.assertEqual(self.values(rows[0]), (others + 5, others * 100 + 800, round(75000 / (others * 100 + 800)), "Medium"))
+        self.assertEqual(self.values(rows[0]), (2, others * 100 + 800, round(75000 / (others * 100 + 800)), "Medium"))
         self.assertEqual(rows[23]["max_capacity"], others * 100 + 200)
-        for code in ("34A", "34T"):  # also one without a timetable
-            self.assertEqual([self.values(row) for row in self.shown(code)], [self.values(row) for row in rows])
+        for code, own in {"34A": [3] * 23 + [0], "34T": [None] * 24}.items():  # its own trips; 34T has no timetable
+            shown = self.shown(code)
+            self.assertEqual([self.values(row)[1:] for row in shown], [self.values(row)[1:] for row in rows])
+            self.assertEqual([row["trips_per_hour"] for row in shown], own)
         self.assertEqual({row["predicted_value"] for row in rows}, {RIDERS})
         self.assertEqual(self.values(self.shown("340")[4]), (50, 5000, 5, "Low"))
+
+    def test_each_metrobus_code_shows_its_own_departures(self):
+        """İETT's weekday timetable read on 24 December 2026, 09:00 to 14:59: no 34A leaves from 10:00 to 13:59, others do."""
+        real = {
+            "34": [14, 0, 0, 2, 1, 12], "34A": [17, 0, 0, 0, 0, 0], "34AS": [87, 65, 68, 66, 72, 58], "34B": [4, 0, 0, 0, 0, 2],
+            "34BZ": [81, 72, 73, 71, 62, 55], "34C": [32, 26, 29, 25, 27, 24], "34G": [67, 77, 70, 84, 79, 86], "34Z": [0, 0, 0, 0, 0, 17],
+        }
+        self.metrobus(**{f"_{code}": [1] * 9 + trips + [1] * 9 for code, trips in real.items()})
+        rows, line_34 = self.shown("34A")[9:15], self.shown("34")[9:15]
+        self.assertEqual([row["trips_per_hour"] for row in rows], real["34A"])
+        self.assertEqual([row["trips_per_hour"] for row in line_34], real["34"])
+        # 100 seats in a bus, 200 in one of 34A.
+        self.assertEqual([row["max_capacity"] for row in rows], [31900, 24000, 24000, 24800, 24100, 25400])
+        self.assertEqual([self.values(row)[1:] for row in rows], [self.values(row)[1:] for row in line_34])
+        self.assertNotIn(None, [row["occupancy_pct"] for row in rows])
 
     def test_a_metrobus_code_with_unknown_trips_leaves_all_codes_with_the_stored_values(self):
         self.metrobus(_34G=[None] + [1] * 23)
@@ -114,10 +131,11 @@ class PlannedTripsTests(TestCase):
 
     def test_the_trips_of_a_code_without_a_timetable_count_as_soon_as_it_has_one(self):
         self.metrobus()
-        before = self.shown("34")[4]["trips_per_hour"]
+        before = self.shown("34")[4]["max_capacity"]
         self.plan("34T", trips=[None] * 4 + [6] * 20)
         rows = self.shown("34")
-        self.assertEqual((rows[3]["trips_per_hour"], rows[4]["trips_per_hour"]), (before, before + 6))
+        self.assertEqual((rows[3]["max_capacity"], rows[4]["max_capacity"]), (before, before + 600))
+        self.assertEqual([row["trips_per_hour"] for row in self.shown("34T")[3:5]], [None, 6])
 
     def test_an_hour_without_a_trip_has_no_occupancy_and_breaks_nothing(self):
         self.plan()
@@ -171,7 +189,19 @@ class PlannedTripsTests(TestCase):
         self.assertEqual(asked, [f"/trips?date={TODAY}", f"/trips?date={TOMORROW}"])
         self.assertEqual(stored, {("500T", TODAY): one, ("15F", TODAY): one, ("500T", TOMORROW): TRIPS})
         _, stored = self.refresh({str(TODAY): {"500T": two}, str(TOMORROW): {"500T": TRIPS}})
-        self.assertEqual(stored, {("500T", TODAY): two, ("15F", TODAY): one, ("500T", TOMORROW): TRIPS})
+        self.assertEqual(stored, {("500T", TODAY): two, ("15F", TODAY): [None] * 24, ("500T", TOMORROW): TRIPS})
+
+    def test_a_line_that_a_good_answer_leaves_out_is_unknown_from_then_on(self):
+        codes = {code: [2] * 24 for code in (*planned_trips.METROBUS_NEEDED, "500T")}
+        self.refresh({str(TODAY): codes, str(TOMORROW): codes})
+        self.assertNotEqual(self.shown("34"), self.shown("34", trips="stored"))
+        without = {code: trips for code, trips in codes.items() if code not in ("34G", "500T")}
+        self.refresh({str(TODAY): without, str(TOMORROW): codes})
+        for line in ("500T", "34", "34A"):  # 34G is needed for all Metrobüs codes
+            self.assertEqual(self.shown(line), self.shown(line, trips="stored"))
+            self.assertNotEqual(self.shown(line, TOMORROW), self.shown(line, TOMORROW, trips="stored"))  # each day by itself
+        self.refresh({str(TODAY): codes, str(TOMORROW): codes})  # and known again when it is back
+        self.assertEqual(self.shown("500T")[0]["trips_per_hour"], 2)
 
     def test_a_run_without_a_usable_answer_fails_and_leaves_what_is_stored(self):
         self.plan()

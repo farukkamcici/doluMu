@@ -47,17 +47,22 @@ def _trips_of(day: date) -> Dict[str, List[Optional[int]]]:
 def refresh_planned_trips() -> None:
     """Today's and tomorrow's trips. Every hour: what one run misses the next one gets, and tomorrow is there a day ahead.
 
-    A run that gets no answer, or a strange one, leaves what is stored. Two processes may run it at once (a deploy starts the
-    new one before the old one ends): each row is written in one statement, and in the same order, so neither waits for the other in a circle.
+    A run that gets no answer, or a strange one, leaves what is stored. A line that a good answer leaves out is not known any more:
+    its earlier row becomes one of unknown hours. Written like the others, not deleted, to keep the one order.
+
+    Two processes may run it at once (a deploy starts the new one before the old one ends): each row is written in one statement,
+    and in the same order, so neither waits for the other in a circle.
     """
     db = SessionLocal()
     try:
         for day in (today_istanbul(), today_istanbul() + timedelta(days=1)):
             lines = _trips_of(day)
+            stored = {line for (line,) in db.query(PlannedTrips.line_name).filter(PlannedTrips.date == day)}
+            rows = {**dict.fromkeys(stored, [None] * 24), **lines}
             insert = (sqlite if db.get_bind().dialect.name == "sqlite" else postgresql).insert(PlannedTrips)  # SQLite in the tests
             db.execute(
                 insert.on_conflict_do_update(index_elements=["line_name", "date"], set_={"trips": insert.excluded.trips}),
-                [{"line_name": line, "date": day, "trips": trips} for line, trips in sorted(lines.items())],
+                [{"line_name": line, "date": day, "trips": trips} for line, trips in sorted(rows.items())],
             )
             db.commit()
             logger.info("Planned trips for %s: %d lines", day, len(lines))
@@ -65,19 +70,18 @@ def refresh_planned_trips() -> None:
         db.close()
 
 
-def _metrobus(db: Session, day: date) -> Tuple[List[Optional[int]], List[int], Counter]:
-    """By hour, of all codes together: the trips (None: unknown), their capacity, and the riders."""
+def _metrobus(db: Session, day: date) -> Tuple[Dict[str, List[Optional[int]]], List[Optional[int]], Counter]:
+    """The trips of each code, and by hour, of all codes together, the capacity (None: unknown) and the riders."""
     vehicle = {code: get_capacity_store().get_capacity_meta(code).expected_capacity_weighted_int for code in METROBUS}
     rows = {row.line_name: row.trips for row in db.query(PlannedTrips).filter(PlannedTrips.date == day, PlannedTrips.line_name.in_(METROBUS))}
-    trips, capacity = [], []
+    capacity = []
     for hour in range(24):
         known = {code: row[hour] for code, row in rows.items() if row[hour] is not None}
-        trips.append(sum(known.values()) if METROBUS_NEEDED <= known.keys() else None)
-        capacity.append(sum(n * vehicle[code] for code, n in known.items()))
+        capacity.append(sum(n * vehicle[code] for code, n in known.items()) if METROBUS_NEEDED <= known.keys() else None)
     riders = Counter()
     for row in db.query(DailyForecast).filter(DailyForecast.date == day, DailyForecast.line_name.in_(METROBUS)):
         riders[row.hour] += row.predicted_value
-    return trips, capacity, riders
+    return rows, capacity, riders
 
 
 def by_planned_trips(db: Session, line: str, forecasts: List[DailyForecast], day: date) -> Dict[int, Dict]:
@@ -88,9 +92,12 @@ def by_planned_trips(db: Session, line: str, forecasts: List[DailyForecast], day
     The Metrobüs counts as one line. Its riders are booked on two of its ten codes, 34 and 34A (İETT's daily journeys never had
     another), whichever bus they take: 34 has 130 trips on a weekday and 650,000 riders, 34G 1,634 trips and hardly any.
     So each code shows the riders of all of them by the capacity of all of them: one capacity, one percent, or for all the stored values.
+    The trips stay each code's own (None: it has no timetable), because people wait for that code: on a weekday no 34A leaves from
+    10:00 to 13:59 while 240 others do, and such an hour must not be advised.
     """
     if line in METROBUS:
-        trips, capacity, riders = _metrobus(db, day)
+        rows, capacity, riders = _metrobus(db, day)
+        trips = rows.get(line, [None] * 24)
     else:
         own = db.get(PlannedTrips, (line, day))
         trips = own.trips if own else [None] * 24
@@ -100,7 +107,7 @@ def by_planned_trips(db: Session, line: str, forecasts: List[DailyForecast], day
     values = {}
     for forecast in forecasts:
         hour, planned = forecast.hour, trips[forecast.hour]
-        if planned is None or not forecast.vehicle_capacity:
+        if not forecast.vehicle_capacity or (capacity[hour] if capacity else planned) is None:
             continue
         seats = capacity[hour] if capacity else planned * forecast.vehicle_capacity
         rate = riders[hour] / seats if seats else None
