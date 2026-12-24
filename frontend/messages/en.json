@@ -95,6 +95,8 @@
       "quieterSoon": "{hour} · {drop}% quieter",
       "quieterSoonHint": "If you can wait a little",
       "goodTime": "It won’t get quieter in the next few hours, so now is a good time.",
+      "nextDeparture": "Nothing leaves this hour. Next planned departure {time}.",
+      "departureUnknown": "Nothing leaves this hour, and the next departure isn’t known.",
       "nextService": "First departure {time}",
       "tomorrowHint": "See tomorrow’s forecast",
       "noDataTitle": "No forecast for this line",

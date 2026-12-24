@@ -21,7 +21,7 @@ import { lineEntries, lineStations, type NetworkLine, type NetworkStation } from
 import { useForecast, useLine, useLineStatus } from '@/lib/queries';
 import { routeThroughStops, useBusRoutes } from '@/lib/live/routes';
 import { useBusLine, useLineTimes, useRailRidership } from '@/lib/live/client';
-import { shownDirections } from '@/lib/departures';
+import { coming, shownDirections } from '@/lib/departures';
 import { addDays } from '@/lib/time';
 import { usePrefs } from '@/store/prefs';
 import { useNow } from '@/hooks/useNow';
@@ -100,6 +100,9 @@ export function LineScreen({ code }: { code: string }) {
     return shownDirections(DIRECTIONS, retired, (d) => busLive.data?.directions[d]?.stops.length ?? 0, (d) => times.data?.[d]);
   }, [busLike, retired, busLive.data, times.data]);
   const direction: Direction | null = busLike ? (dir && directions.includes(dir) ? dir : directions[0] ?? null) : null;
+
+  const today = direction ? times.data?.[direction] : null;
+  const departures = times.isLoading || (busLike && busLive.isLoading) ? undefined : ((today && coming(today, now.minutes)?.map((d) => d.label)) ?? null);
 
   const date = day === 'today' ? now.date : addDays(now.date, 1);
   // Asked together with the line itself, not after it: one round trip less before the page says anything.
@@ -271,6 +274,7 @@ export function LineScreen({ code }: { code: string }) {
                   loading={line.isLoading || todayForecast.isLoading}
                   now={now}
                   nextServiceTime={status.data?.status === 'OUT_OF_SERVICE' ? status.data.next_service_time : null}
+                  coming={departures}
                   onPickHour={(hour) => {
                     setPickedHour(hour);
                     setDay('today');
