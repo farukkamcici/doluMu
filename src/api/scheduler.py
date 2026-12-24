@@ -144,6 +144,9 @@ def cleanup_old_forecasts(days_to_keep: int = 3):
         db.commit()
         db.refresh(job_log)
         
+        # Old trips are of use only beside a forecast, and go also when no forecast does.
+        db.query(PlannedTrips).filter(PlannedTrips.date < cutoff_date).delete()
+
         # Count records to delete
         count_query = db.query(DailyForecast).filter(DailyForecast.date < cutoff_date)
         records_to_delete = count_query.count()
@@ -159,7 +162,6 @@ def cleanup_old_forecasts(days_to_keep: int = 3):
         
         # Delete old records
         deleted = count_query.delete()
-        db.query(PlannedTrips).filter(PlannedTrips.date < cutoff_date).delete()  # of use only beside a forecast
         db.commit()
         
         # Update job log

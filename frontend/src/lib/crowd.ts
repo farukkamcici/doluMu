@@ -97,7 +97,8 @@ export function findQuieterHour(
   let best: HourPoint | null = null;
   for (let h = fromHour + 1; h <= Math.min(23, fromHour + window); h++) {
     const candidate = profile.hours[h];
-    if (candidate.passengers == null) continue;
+    // Riders without a departure sit in buses that left before: nobody can choose that hour. Unknown (null) stays allowed.
+    if (candidate.passengers == null || candidate.tripsPerHour === 0) continue;
     if (!best || candidate.passengers < best.passengers!) best = candidate;
   }
   if (!best || best.passengers == null) return null;

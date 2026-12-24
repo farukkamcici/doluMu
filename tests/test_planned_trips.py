@@ -3,6 +3,7 @@
 import logging
 import os
 from datetime import date, timedelta
+from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -20,9 +21,11 @@ with patch.dict(os.environ, {"POSTGRES_PORT": "5432"}):
     from src.api.models import Base, DailyForecast, PlannedTrips, TransportLine
     from src.api.routers import forecast
     from src.api.services import planned_trips
+    from src.api.state import AppState
 
 TODAY = today_istanbul()
 TOMORROW = TODAY + timedelta(days=1)
+VEHICLE = {"34A": 200}  # a bus of 34A is twice as large here
 RIDERS = 250.0  # in every hour
 STORED = {"occupancy_pct": 100, "crowd_level": "Very High", "max_capacity": 100, "trips_per_hour": 1}
 #        unknown  none  full    high   low
@@ -38,10 +41,10 @@ class PlannedTripsTests(TestCase):
         Base.metadata.create_all(engine)
         self.session = sessionmaker(bind=engine)
         with self.session() as db:
-            db.add_all(TransportLine(line_name=name, transport_type_id=kind) for name, kind in {"500T": 1, "15F": 1, "M7": 2, "34": 1, "34G": 1, "340": 1}.items())
+            db.add_all(TransportLine(line_name=name, transport_type_id=kind) for name, kind in {"500T": 1, "15F": 1, "M7": 2, "34": 1, "34A": 1, "34T": 1, "340": 1}.items())
             db.add_all(
                 DailyForecast(line_name=line, date=day, hour=hour, predicted_value=RIDERS, vehicle_capacity=100, **STORED)
-                for line in ("500T", "15F", "M7", "34", "34G", "340") for day in (TODAY, TOMORROW) for hour in range(24)
+                for line in ("500T", "15F", "M7", "34", "34A", "34T", "340") for day in (TODAY, TOMORROW) for hour in range(24)
             )
             db.commit()
         patcher = patch.object(planned_trips, "SessionLocal", self.session)
@@ -51,6 +54,10 @@ class PlannedTripsTests(TestCase):
         app.include_router(forecast.router)
         app.dependency_overrides[get_db] = lambda: self.session()
         self.client = TestClient(app)
+        store = SimpleNamespace(get_capacity_meta=lambda code: SimpleNamespace(expected_capacity_weighted_int=VEHICLE.get(code, 100)))
+        patcher = patch.object(AppState, "capacity_store", store)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def plan(self, line="500T", day=TODAY, trips=TRIPS):
         with self.session() as db:
@@ -74,20 +81,43 @@ class PlannedTripsTests(TestCase):
         self.assertEqual(self.values(rows[4]), (10, 1000, 25, "Low"))
         self.assertEqual({(row["predicted_value"], row["in_service"], row["vehicle_capacity"]) for row in rows}, {(RIDERS, True, 100)})
 
-    def test_the_metrobus_is_measured_as_one_line(self):
-        self.plan("34", trips=[1, 0, 0, None] + [5] * 20)
-        self.plan("34G", trips=[4, 5, 0, 5] + [15] * 20)
-        self.plan("34BZ", trips=[5, 5, 0, 5] + [20] * 20)  # has trips, but no forecast
+    def metrobus(self, **trips):
+        """The plan of all codes İETT has a timetable for: one trip an hour, but `trips` by code (None: no row at all)."""
+        for code in planned_trips.METROBUS_NEEDED:
+            if trips.get(f"_{code}", 1) is not None:
+                self.plan(code, trips=trips.get(f"_{code}", [1] * 24))
+
+    def test_the_metrobus_has_one_capacity_and_one_percent(self):
+        others = len(planned_trips.METROBUS_NEEDED) - 2
+        self.metrobus(_34=[2] * 24, _34A=[3] * 23 + [0])
         self.plan("340", trips=[50] * 24)  # another line
-        rows, stored = self.shown("34"), self.shown("34", trips="stored")
-        self.assertEqual(rows, self.shown("34G"))
-        self.assertEqual(self.values(rows[0]), (10, 1000, 50, "Medium"))  # 2 × 250 riders
-        self.assertEqual(self.values(rows[1]), (10, 1000, 50, "Medium"))  # also when none of them is a 34
-        self.assertEqual(self.values(rows[2]), (0, 0, None, "Unknown"))
-        self.assertEqual(rows[3], stored[3])  # one of them is unknown
-        self.assertEqual(self.values(rows[4]), (40, 4000, 12, "Low"))
+        rows = self.shown("34")
+        # 100 seats in a bus, 200 in one of 34A; the riders of the three codes with a forecast.
+        self.assertEqual(self.values(rows[0]), (others + 5, others * 100 + 800, round(75000 / (others * 100 + 800)), "Medium"))
+        self.assertEqual(rows[23]["max_capacity"], others * 100 + 200)
+        for code in ("34A", "34T"):  # also one without a timetable
+            self.assertEqual([self.values(row) for row in self.shown(code)], [self.values(row) for row in rows])
         self.assertEqual({row["predicted_value"] for row in rows}, {RIDERS})
         self.assertEqual(self.values(self.shown("340")[4]), (50, 5000, 5, "Low"))
+
+    def test_a_metrobus_code_with_unknown_trips_leaves_all_codes_with_the_stored_values(self):
+        self.metrobus(_34G=[None] + [1] * 23)
+        for code in ("34", "34A", "34T"):
+            rows, stored = self.shown(code), self.shown(code, trips="stored")
+            self.assertEqual(rows[0], stored[0])  # that hour
+            self.assertNotEqual(rows[1], stored[1])
+
+    def test_so_does_a_metrobus_code_that_is_missing(self):
+        self.metrobus(_34G=None)
+        for code in ("34", "34A", "34T"):
+            self.assertEqual(self.shown(code), self.shown(code, trips="stored"))
+
+    def test_the_trips_of_a_code_without_a_timetable_count_as_soon_as_it_has_one(self):
+        self.metrobus()
+        before = self.shown("34")[4]["trips_per_hour"]
+        self.plan("34T", trips=[None] * 4 + [6] * 20)
+        rows = self.shown("34")
+        self.assertEqual((rows[3]["trips_per_hour"], rows[4]["trips_per_hour"]), (before, before + 6))
 
     def test_an_hour_without_a_trip_has_no_occupancy_and_breaks_nothing(self):
         self.plan()
@@ -114,6 +144,8 @@ class PlannedTripsTests(TestCase):
             for row in db.query(DailyForecast):
                 self.assertEqual({key: getattr(row, key) for key in STORED}, STORED)
 
+    answered = None  # the day the answer is for, if not the one asked
+
     def refresh(self, answer):
         """`answer` by date, or for every date; the paths that were asked for."""
         asked = []
@@ -123,7 +155,7 @@ class PlannedTripsTests(TestCase):
             found = answer.get(path[-10:]) if isinstance(answer, dict) else answer
             if isinstance(found, Exception):
                 raise found
-            return {"date": path[-10:], "lines": found}
+            return {"date": self.answered or path[-10:], "lines": found}
 
         with patch.object(planned_trips, "_app_api", app_api):
             try:
@@ -143,6 +175,32 @@ class PlannedTripsTests(TestCase):
 
     def test_a_run_without_a_usable_answer_fails_and_leaves_what_is_stored(self):
         self.plan()
-        for bad in (requests.ConnectionError(), {}, {"500T": [1] * 23}, {"500T": [1] * 25}, {"500T": [-1] * 24}, {"500T": [1.5] * 24}, {"500T": "1" * 24}):
+        for bad in (requests.ConnectionError(), {}, {"500T": [1] * 23}, {"500T": [1] * 25}, {"500T": [-1] * 24}, {"500T": [1.5] * 24}, {"500T": "1" * 24},
+                    {"500T": [1] * 24, "15F": [None] * 24, "34": [None] * 24}):  # hardly any line is known
             asked, stored = self.refresh(bad if isinstance(bad, Exception) else {str(TODAY): bad, str(TOMORROW): bad})
             self.assertEqual((asked[-1], stored), ("failed", {("500T", TODAY): TRIPS}), bad)
+
+    def test_an_answer_for_another_day_is_none(self):
+        self.answered = str(TODAY - timedelta(days=1))
+        asked, stored = self.refresh({str(TODAY): {"500T": [1] * 24}, str(TOMORROW): {"500T": [1] * 24}})
+        self.assertEqual((asked[-1], stored), ("failed", {}))
+
+    def test_some_lines_may_be_unknown(self):
+        lines = {"500T": [1] * 24, "15F": [None] * 24}
+        self.assertEqual(self.refresh({str(TODAY): lines, str(TOMORROW): lines})[1][("15F", TODAY)], [None] * 24)
+
+    def test_a_row_that_another_process_wrote_meanwhile_is_no_failure(self):
+        """The other process stores the same line after this one asked for it, and before it writes."""
+        lines, theirs = {"500T": [1] * 24}, []
+        original = planned_trips._is_day
+
+        def other_process(trips):
+            if not theirs:
+                theirs.append(1)
+                self.plan(trips=[7] * 24)
+            return original(trips)
+
+        with patch.object(planned_trips, "_is_day", other_process):
+            asked, stored = self.refresh({str(TODAY): lines, str(TOMORROW): lines})
+        self.assertNotIn("failed", asked)
+        self.assertEqual(stored[("500T", TODAY)], [1] * 24)

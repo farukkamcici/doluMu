@@ -50,6 +50,8 @@ kalıyor. Bu yüzden seviye, hattın o günkü en yoğun saatine göre hesaplan�
 | Kalabalık | %65–85 | 3 figür |
 | Zirve | ≥ %85 | 4 figür, kırmızı |
 
+"Daha sakin saat" önerisi, o hattan hiç sefer kalkmayan saati göstermez; yolcular ve seviye ise olduğu gibi kalır.
+
 Haritadaki çizgi kalınlığı ise mutlak yolcu sayısıdır (tüm ağ için tek ölçek), çünkü harita
 "insanlar şu an nerede?" sorusunu cevaplar.
 
