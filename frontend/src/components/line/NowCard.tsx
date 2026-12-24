@@ -4,7 +4,7 @@ import { ArrowRight } from 'lucide-react';
 import { Skeleton } from '@/components/primitives/Skeleton';
 import { CrowdGlyph } from '@/components/transit/CrowdGlyph';
 import { LEVEL_TEXT } from '@/components/transit/LevelPill';
-import { findQuieterHour, type CrowdLevel, type DayProfile } from '@/lib/crowd';
+import { adviseNow, type CrowdLevel, type DayProfile } from '@/lib/crowd';
 import { formatHour, type IstanbulNow } from '@/lib/time';
 import { cn } from '@/lib/utils';
 
@@ -13,12 +13,14 @@ interface NowCardProps {
   loading: boolean;
   now: IstanbulNow;
   nextServiceTime?: string | null;
+  /** Planned departures still to come ("HH:MM"); null when they are unknown, undefined while they load. */
+  coming: string[] | null | undefined;
   onPickHour: (hour: number) => void;
   onShowTomorrow: () => void;
 }
 
 /** "Right now" for the line, and a calmer hour soon if there is one. */
-export function NowCard({ profile, loading, now, nextServiceTime, onPickHour, onShowTomorrow }: NowCardProps) {
+export function NowCard({ profile, loading, now, nextServiceTime, coming, onPickHour, onShowTomorrow }: NowCardProps) {
   const t = useTranslations('line');
   const tc = useTranslations('common');
   const tl = useTranslations('levels');
@@ -70,7 +72,7 @@ export function NowCard({ profile, loading, now, nextServiceTime, onPickHour, on
   }
 
   const level = point.state as CrowdLevel;
-  const quieter = findQuieterHour(profile, now.hour);
+  const advice = adviseNow(profile, now.hour, coming ?? null);
 
   return (
     <div>
@@ -87,24 +89,32 @@ export function NowCard({ profile, loading, now, nextServiceTime, onPickHour, on
         </p>
       </div>
 
-      {quieter ? (
+      {advice.kind === 'quieter' ? (
         <button
           type="button"
-          onClick={() => onPickHour(quieter.hour)}
+          onClick={() => onPickHour(advice.quieter.hour)}
           className="flex w-full items-center gap-3 border-t border-line px-4 py-3 text-left transition-colors hover:bg-card-hover sm:px-5"
         >
           <span className="min-w-0 flex-1">
             <span className="block text-xs text-fg-muted">{t('now.quieterSoonHint')}</span>
             <span className="block font-display text-lg font-semibold tabular-nums">
-              {t('now.quieterSoon', { hour: formatHour(quieter.hour), drop: Math.round(quieter.drop * 100) })}
+              {t('now.quieterSoon', { hour: formatHour(advice.quieter.hour), drop: Math.round(advice.quieter.drop * 100) })}
             </span>
           </span>
           <ArrowRight className="h-5 w-5 shrink-0" />
         </button>
       ) : (
-        <p className="border-t border-line px-4 py-3 text-sm text-fg-muted sm:px-5">
-          {level === 'quiet' || level === 'normal' ? t('now.goodTime') : t('now.noBetterSoon')}
-        </p>
+        <div className="border-t border-line px-4 py-3 text-sm text-fg-muted sm:px-5">
+          {advice.kind === 'departure' ? (
+            t('now.nextDeparture', { time: advice.time })
+          ) : advice.kind === 'noMoreToday' ? (
+            t('schedule.noMoreToday')
+          ) : advice.kind === 'departureUnknown' && coming === undefined ? (
+            <Skeleton className="h-4 w-48" />
+          ) : (
+            t(`now.${advice.kind}`)
+          )}
+        </div>
       )}
     </div>
   );

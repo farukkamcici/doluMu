@@ -107,3 +107,24 @@ export function findQuieterHour(
   if (drop < minDrop) return null;
   return { hour: best.hour, drop, level: best.state as CrowdLevel };
 }
+
+export type NowAdvice =
+  | { kind: 'departure'; time: string }
+  | { kind: 'noMoreToday' | 'departureUnknown' | 'goodTime' | 'noBetterSoon' }
+  | { kind: 'quieter'; quieter: QuieterSuggestion };
+
+/**
+ * The one line of advice under "right now". An hour in which nothing leaves is never a good time, however few riders it has:
+ * then the next departure counts. Unknown trips (null) are not none.
+ * `coming`: the planned departures still to come; empty when today has no more, null when they are unknown.
+ */
+export function adviseNow(profile: DayProfile, hour: number, coming: string[] | null): NowAdvice {
+  const point = profile.hours[hour];
+  if (point.tripsPerHour === 0) {
+    if (!coming) return { kind: 'departureUnknown' };
+    return coming.length ? { kind: 'departure', time: coming[0] } : { kind: 'noMoreToday' };
+  }
+  const quieter = findQuieterHour(profile, hour);
+  if (quieter) return { kind: 'quieter', quieter };
+  return { kind: point.state === 'quiet' || point.state === 'normal' ? 'goodTime' : 'noBetterSoon' };
+}
