@@ -1,6 +1,7 @@
 # Kapasite Entegrasyon Planı (Backend + Frontend)
 
-> **December 2026:** the parts about timetable caches and prefetch jobs are history. Buses count one trip an hour, rail lines the last rows of
+> **December 2026:** the parts about timetable caches and prefetch jobs are history. Buses count the real timetables when a forecast is read
+> (`src/api/services/planned_trips.py`), in the stored rows one trip an hour, rail lines the last rows of
 > `metro_schedules`, and the rerun of an old day those of `bus_schedules` (`src/api/services/stored_trips.py`).
 
 Bu doküman, `build_bus_capacity_snapshots` ile üretilen kapasite çıktılarının **remote backend + frontend** tarafına nasıl entegre edileceğini, hangi dosyaların nereye taşınacağını ve scheduler iş sırasının nasıl güncelleneceğini planlar.

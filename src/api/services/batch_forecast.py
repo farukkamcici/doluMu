@@ -144,9 +144,9 @@ def run_daily_forecast_job(
                         trips_per_hour_by_line[line_name] = metro_trips
                         continue
 
-                # Buses: stored timetables end in October 2026, so only the rerun of a day of that month finds one. The app
-                # and the website have new ones from the app API, but counting them here would change every bus's
-                # occupancy: a decision, not a repair.
+                # Buses: stored timetables end in October 2026, so only the rerun of a day of that month finds one. Every
+                # later day counts one trip an hour. That stays as it is, to compare with (thesis): what people see counts
+                # the real timetables when it is read (planned_trips.py).
                 bus_trips = bus_trips_per_hour(db, line_name, forecast_date)
                 if bus_trips is not None:
                     cache_hits += 1

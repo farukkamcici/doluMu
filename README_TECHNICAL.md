@@ -232,6 +232,7 @@ params:
 ### Capacity-Aware Occupancy
 
 The backend stores **raw ridership predictions** (`predicted_value`) and derives **capacity-aware occupancy** fields during batch generation.
+For buses the API replaces them, when a forecast is read, by those with the trips of İETT's real timetable ([below](#where-capacity-inputs-come-from)).
 
 **Batch computation** (`src/api/services/batch_forecast.py`):
 
@@ -248,7 +249,7 @@ occupancy_pct = min(100, round((prediction / max_capacity) * 100))
 
 Crowd levels are derived from the **occupancy rate** against the same `max_capacity` used above.
 
-**Threshold mapping** (`src/api/services/store.py:get_crowd_level`):
+**Threshold mapping** (`src/api/services/store.py:crowd_level`):
 
 - `occupancy_rate < 0.30` → `Low`
 - `occupancy_rate < 0.60` → `Medium`
@@ -259,7 +260,7 @@ Crowd levels are derived from the **occupancy rate** against the same `max_capac
 
 During the batch job, `trips_per_hour` is set per line/hour:
 
-- **Buses and ferries**: 1 trip/hour, so that the capacity stays defined. Until October 2026 İETT's planned timetable was counted; the rerun of a day of that time still does (`bus_schedules`, do not delete its rows).
+- **Buses and ferries**: 1 trip/hour, so that the capacity stays defined. For buses this is the old calculation, kept to compare with: people see the occupancy by the real trips (`src/api/services/planned_trips.py`; rules and both calculations in [README_API.md](src/api/README_API.md#capacity--trips-per-hour)). Until October 2026 İETT's planned timetable was counted; the rerun of a day of that time still does (`bus_schedules`, do not delete its rows).
 - **Metro/rail lines**: the last stored Metro İstanbul timetables, of October 2026 (`metro_schedules`, `src/api/services/stored_trips.py`), **terminus-only** departures to avoid inflating counts. Nothing writes this table any more; do not delete its rows.
 - **Marmaray**: Static schedule integration (`src/api/services/marmaray_service.py`) reading `frontend/public/data/marmaray_static_schedule.json`.
 
