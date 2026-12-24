@@ -23,8 +23,8 @@ logger = logging.getLogger(__name__)
 
 # The ten codes of the Metrobüs. A new one must be added here.
 METROBUS = ("34", "34A", "34AS", "34B", "34BZ", "34C", "34G", "34T", "34U", "34Z")
-# Without the trips of one of these the capacity would be too small, so all codes keep the stored values. Each of the eight runs
-# 8 to 53% of all trips in its busiest hour; for 34T and 34U İETT lists no timetable at all (2026-12-24).
+# Without the trips of one of these the capacity would be too small, so all codes keep the stored capacity and percent. Each of the
+# eight runs 8 to 53% of all trips in its busiest hour; for 34T and 34U İETT lists no timetable at all (2026-12-24).
 METROBUS_NEEDED = frozenset(METROBUS) - {"34T", "34U"}
 
 
@@ -85,15 +85,15 @@ def _metrobus(db: Session, day: date) -> Tuple[Dict[str, List[Optional[int]]], L
 
 
 def by_planned_trips(db: Session, line: str, forecasts: List[DailyForecast], day: date) -> Dict[int, Dict]:
-    """By hour, the four values that depend on the trips. An hour whose trips are unknown is missing: the stored values hold.
+    """By hour, those of the four values that depend on the trips which are known. For what is missing the stored values hold.
 
     In an hour in which nothing leaves there is no capacity to measure against, so the occupancy is unknown, not full.
 
     The Metrobüs counts as one line. Its riders are booked on two of its ten codes, 34 and 34A (İETT's daily journeys never had
     another), whichever bus they take: 34 has 130 trips on a weekday and 650,000 riders, 34G 1,634 trips and hardly any.
-    So each code shows the riders of all of them by the capacity of all of them: one capacity, one percent, or for all the stored values.
+    So each code shows the riders of all of them by the capacity of all of them: one capacity, one percent, or for all the stored ones.
     The trips stay each code's own (None: it has no timetable), because people wait for that code: on a weekday no 34A leaves from
-    10:00 to 13:59 while 240 others do, and such an hour must not be advised.
+    10:00 to 13:59 while 240 others do, and such an hour must not be advised. So they hold also when the capacity is unknown.
     """
     if line in METROBUS:
         rows, capacity, riders = _metrobus(db, day)
@@ -108,6 +108,8 @@ def by_planned_trips(db: Session, line: str, forecasts: List[DailyForecast], day
     for forecast in forecasts:
         hour, planned = forecast.hour, trips[forecast.hour]
         if not forecast.vehicle_capacity or (capacity[hour] if capacity else planned) is None:
+            if planned is not None:
+                values[hour] = {"trips_per_hour": planned}
             continue
         seats = capacity[hour] if capacity else planned * forecast.vehicle_capacity
         rate = riders[hour] / seats if seats else None

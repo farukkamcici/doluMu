@@ -387,7 +387,7 @@ for the forecasts with the last rows of `metro_schedules`, and for the rerun of 
 ```
 
 **Additional Capacity Fields (when available)**:
-- `trips_per_hour`: Trips per hour the capacity was calculated with (ferries, and buses without a known timetable: 1). A Metrobüs code shows its own trips, `null` if it has no timetable; its capacity is that of all codes.
+- `trips_per_hour`: Trips per hour the capacity was calculated with (ferries, and buses without a known timetable: 1). A Metrobüs code shows its own trips, `null` if it has no timetable; its capacity is that of all codes, or the stored one while the trips of a needed code are unknown.
 - `vehicle_capacity`: Per-departure vehicle capacity used to compute `max_capacity`.
 
 
@@ -1099,7 +1099,7 @@ This data is stored with forecasts (`daily_forecasts`) so the UI can show both o
 `trips_per_hour`, `max_capacity`, `occupancy_pct` and `crowd_level` are calculated from the trips in `planned_trips`. The passenger forecast is the same.
 
 - A day has the timetable of its kind (weekday, Saturday, Sunday); a trip after midnight belongs to the day before and counts in the hour it leaves.
-- The Metrobüs counts as one line: its riders are booked on 34 and 34A, whichever of the ten codes they ride. So every 34 code has the same `max_capacity` and `occupancy_pct`: the riders of all of them by the trips of all of them. `trips_per_hour` is the code's own, and an hour in which the code itself has none is never advised as the quieter one.
+- The Metrobüs counts as one line: its riders are booked on 34 and 34A, whichever of the ten codes they ride. So every 34 code has the same `max_capacity` and `occupancy_pct`: the riders of all of them by the trips of all of them. `trips_per_hour` is the code's own, and an hour in which the code itself has none is never advised as the quieter one. If the trips of one of the eight codes with a timetable are unknown, all codes keep the stored capacity, occupancy and level for that hour, but still show their own trips where these are known.
 - No trip in an hour: capacity 0, occupancy `null`, level `Unknown`.
 - A public holiday has the Sunday timetable, its trips after midnight included. This is an estimate, for the occupancy alone: İETT does not say which timetable it runs, and the departures shown to people go on saying that they do not know.
 - Trips unknown (no timetable, or one older than 14 days): the stored values, one trip an hour.
