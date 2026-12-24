@@ -56,7 +56,7 @@ def by_planned_trips(db: Session, line: str, forecasts: List[DailyForecast], day
     In an hour in which nothing leaves there is no capacity to measure against, so the occupancy is unknown, not full.
 
     The Metrobüs counts as one line. Its riders are booked on two of its ten codes, 34 and 34A (İETT's daily journeys never had
-    another), whichever bus they take: 34 has 130 trips on a weekday and 700,000 riders, 34G 1,634 trips and hardly any.
+    another), whichever bus they take: 34 has 130 trips on a weekday and 650,000 riders, 34G 1,634 trips and hardly any.
     So each code shows the riders of all of them by the trips of all of them.
     """
     own = db.get(PlannedTrips, (line, day))
