@@ -1,11 +1,12 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from datetime import date, datetime, timedelta, time as datetime_time
-from typing import Dict, List, Optional
+from typing import Dict, List, Literal, Optional
 import logging
 from ..db import get_db
 from ..models import DailyForecast, TransportLine
 from ..services.metro_service import metro_service
+from ..services.planned_trips import by_planned_trips
 from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
@@ -109,9 +110,9 @@ def _is_hour_in_service(hour: int, service_hours: Optional[Dict[str, Optional[in
 class HourlyForecastResponse(BaseModel):
     hour: int = Field(..., ge=0, le=23, description="Hour of day (0-23)")
     predicted_value: Optional[float] = Field(None, ge=0, description="Predicted passenger count (null if out of service)")
-    occupancy_pct: Optional[int] = Field(None, ge=0, le=100, description="Occupancy percentage (null if out of service)")
-    crowd_level: str = Field(..., description="Crowd level: Low, Medium, High, Very High, or Out of Service")
-    max_capacity: int = Field(..., gt=0, description="Maximum line capacity")
+    occupancy_pct: Optional[int] = Field(None, ge=0, le=100, description="Occupancy percentage (null if out of service or no trip leaves)")
+    crowd_level: str = Field(..., description="Crowd level: Low, Medium, High, Very High, Unknown (no trip leaves), or Out of Service")
+    max_capacity: int = Field(..., ge=0, description="Capacity of the hour's trips")
     in_service: bool = Field(..., description="Whether the line is in service during this hour")
     trips_per_hour: Optional[int] = Field(None, ge=0, description="Number of scheduled trips (G+D combined)")
     vehicle_capacity: Optional[int] = Field(None, gt=0, description="Expected per-vehicle capacity")
@@ -135,6 +136,7 @@ def get_daily_forecast(
     line_name: str,
     target_date: date = Query(..., description="Target date in YYYY-MM-DD format"),
     direction: Optional[str] = Query(None, description="No effect; still sent by the clients."),
+    trips: Literal["planned", "stored"] = Query("planned", description="`stored`: the occupancy as it was calculated before, for buses with one trip an hour. No client asks for it."),
     db: Session = Depends(get_db)
 ):
     """
@@ -146,6 +148,7 @@ def get_daily_forecast(
         line_name: Transport line identifier (e.g., '34', 'M2', '500T')
         target_date: Date for the forecast (YYYY-MM-DD)
         direction: No effect
+        trips: `stored` gives the values of `daily_forecasts` as they are
     
     Returns:
         List of 24 hourly forecasts with crowd levels and predictions.
@@ -195,6 +198,9 @@ def get_daily_forecast(
         if len(forecasts) != 24:
             logger.error(f"Incomplete forecast data for line '{line_name}' on {target_date}: {len(forecasts)}/24 hours")
         
+        # Buses only: İETT runs replacement buses under a metro line's code.
+        planned = by_planned_trips(db, line_name, forecasts, target_date) if trips == "planned" and line_exists.transport_type_id == 1 else {}
+
         # To mark out-of-service hours
         service_hours = _get_service_hours(line_name)
         
@@ -214,7 +220,8 @@ def get_daily_forecast(
                     "max_capacity": forecast.max_capacity,
                     "in_service": True,
                     "trips_per_hour": forecast.trips_per_hour,
-                    "vehicle_capacity": forecast.vehicle_capacity
+                    "vehicle_capacity": forecast.vehicle_capacity,
+                    **planned.get(hour, {})
                 })
             else:
                 # Out of service - null the prediction values

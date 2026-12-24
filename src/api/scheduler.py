@@ -14,9 +14,10 @@ from typing import Optional
 
 from .db import SessionLocal
 from .istanbul import today_istanbul
-from .models import DailyForecast, JobExecution
+from .models import DailyForecast, JobExecution, PlannedTrips
 from .services.batch_forecast import run_daily_forecast_job
 from .services import notifier
+from .services.planned_trips import refresh_planned_trips
 from .state import get_model, get_feature_store, get_capacity_store
 
 logger = logging.getLogger(__name__)
@@ -158,6 +159,7 @@ def cleanup_old_forecasts(days_to_keep: int = 3):
         
         # Delete old records
         deleted = count_query.delete()
+        db.query(PlannedTrips).filter(PlannedTrips.date < cutoff_date).delete()  # of use only beside a forecast
         db.commit()
         
         # Update job log
@@ -331,6 +333,10 @@ def start_scheduler():
         replace_existing=True,
         misfire_grace_time=3600
     )
+
+    # Trips of the bus lines, for the occupancy. The first run is at once, so a deploy needs no step by hand.
+    scheduler.add_job(refresh_planned_trips, trigger=IntervalTrigger(hours=1), id="planned_trips", name="Read Planned Bus Trips",
+                      next_run_time=datetime.now(timezone.utc), misfire_grace_time=600, replace_existing=True, max_instances=1, coalesce=True)
 
     # Mobile app notifications: bus alarms (30 s), disruptions/outages (2 min), housekeeping (daily)
     scheduler.add_job(notifier.check_alarms, trigger=IntervalTrigger(seconds=30), id="notify_alarms",

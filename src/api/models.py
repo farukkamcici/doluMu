@@ -37,6 +37,15 @@ class DailyForecast(Base):
         UniqueConstraint('line_name', 'date', 'hour', name='_line_date_hour_uc'),
     )
 
+class PlannedTrips(Base):
+    """Bus trips per hour from İETT's real timetables, for the occupancy people see (services/planned_trips.py)."""
+    __tablename__ = "planned_trips"
+
+    line_name = Column(String, primary_key=True)
+    date = Column(Date, primary_key=True, index=True)
+    trips = Column(JSON, nullable=False)  # 24 numbers, both directions together; null: unknown
+
+
 class JobExecution(Base):
     """Tracks the execution history of batch jobs."""
     __tablename__ = "job_executions"

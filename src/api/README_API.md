@@ -362,6 +362,7 @@ for the forecasts with the last rows of `metro_schedules`, and for the rerun of 
 - `line_name` (path): Line identifier (e.g., "M2", "500T", "34")
 - `target_date` (query): Date in YYYY-MM-DD format
 - `direction` (query, optional): "G" (Outbound) or "D" (Inbound)
+- `trips` (query, optional): `stored` gives the occupancy as it was calculated before ([Capacity & Trips-Per-Hour](#capacity--trips-per-hour))
 
 **Response**:
 ```json
@@ -386,7 +387,7 @@ for the forecasts with the last rows of `metro_schedules`, and for the rerun of 
 ```
 
 **Additional Capacity Fields (when available)**:
-- `trips_per_hour`: Trips per hour the capacity was calculated with (1 for buses and ferries).
+- `trips_per_hour`: Trips per hour the capacity was calculated with (ferries, and buses without a known timetable: 1).
 - `vehicle_capacity`: Per-departure vehicle capacity used to compute `max_capacity`.
 
 
@@ -902,7 +903,7 @@ CREATE INDEX idx_line_search
 - **Schedule**: Every day at 03:00 AM
 - **Function**: `cleanup_old_forecasts()`
 - **Retention**: Keep last 3 days minimum
-- **Action**: `DELETE FROM daily_forecasts WHERE date < cutoff_date`
+- **Action**: `DELETE FROM daily_forecasts WHERE date < cutoff_date`, and the same days of `planned_trips`
 
 **Benefits**:
 - Reduces database size
@@ -925,6 +926,12 @@ CREATE INDEX idx_line_search
 }
 ```
 
+#### 4. Planned Bus Trips
+- **Schedule**: every hour, the first run at the start of the API
+- **Function**: `refresh_planned_trips()`
+- **Action**: asks the app API (`GET /v1/trips?date=`) for the trips per hour of all bus lines, today and tomorrow, and stores them in
+  `planned_trips`. Without a usable answer the stored ones stay.
+
 ### Job Monitoring
 
 A run that did not do its work is `FAILED` in `job_executions` and raises, so the scheduler logs an error instead of "executed successfully":
@@ -934,6 +941,7 @@ A run that did not do its work is `FAILED` in `job_executions` and raises, so th
 `GET /api/health/jobs` (public) answers 200, or 503 with the names of the nightly jobs whose work is missing:
 `{"failing": ["daily_forecast"]}`. It looks at the stored forecasts of the last night's days (until 06:00 the night
 before), so a retry or a start by hand that completed the work counts. Only the cleanup is read from `job_executions`.
+`planned_trips` is named when the trips of today or tomorrow are not there.
 
 **Metrics Tracked**:
 ```python
@@ -1041,6 +1049,18 @@ CREATE TABLE daily_forecasts (
 
 **Size**: ~12,000 rows per day × 3 days retention = 36,000 rows
 
+#### `planned_trips`
+Bus trips per hour, from İETT's timetables as the app API counts them. Made by `create_all` at the start; deleted with the forecasts of its day.
+
+```sql
+CREATE TABLE planned_trips (
+    line_name VARCHAR,
+    date DATE,
+    trips JSON NOT NULL,  -- 24 numbers, both directions together; null: unknown
+    PRIMARY KEY (line_name, date)
+);
+```
+
 #### `metro_schedules`
 Metro timetables of October 2026, the last the server could read. The forecasts count a rail line's trains with them: do not delete the rows.
 
@@ -1072,6 +1092,19 @@ Capacity is treated as a first-class signal to make crowding forecasts explainab
 - `max_capacity`: computed as `vehicle_capacity * trips_per_hour` when both are available; otherwise falls back to safer defaults.
 
 This data is stored with forecasts (`daily_forecasts`) so the UI can show both occupancy and the assumptions behind it.
+
+**What people see for buses** counts İETT's real timetables since December 2026 (`services/planned_trips.py`): when a forecast is read,
+`trips_per_hour`, `max_capacity`, `occupancy_pct` and `crowd_level` are calculated from the trips in `planned_trips`. The passenger forecast is the same.
+
+- A day has the timetable of its kind (weekday, Saturday, Sunday); a trip after midnight belongs to the day before and counts in the hour it leaves.
+- The Metrobüs counts as one line: its riders are booked on 34 and 34A, whichever of the ten codes they ride. So every 34 code shows the riders of all of them by the trips of all of them.
+- No trip in an hour: capacity 0, occupancy `null`, level `Unknown`.
+- Trips unknown (no timetable, one older than 14 days, a public holiday, the hours after one that its last trips could reach): the stored values, one trip an hour.
+- Rail lines and ferries always have the stored values.
+
+**The old calculation** divides the forecast of a bus or ferry by one vehicle an hour, `min(100, round(predicted_value / vehicle_capacity * 100))`,
+and the nightly job still makes it and stores it in `daily_forecasts` exactly as before (`tests/test_forecast_numbers.py` pins it). It is read with
+`GET /api/forecast/{line}?target_date=…&trips=stored`, next to the new one without `trips`, and no screen shows it.
 
 
 ## External Integrations

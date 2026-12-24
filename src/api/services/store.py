@@ -6,6 +6,13 @@ import logging
 logger = logging.getLogger(__name__)
 
 
+def crowd_level(occupancy_rate: float) -> str:
+    if occupancy_rate < 0.30: return "Low"
+    if occupancy_rate < 0.60: return "Medium"
+    if occupancy_rate < 0.90: return "High"
+    return "Very High"
+
+
 class FeatureStore:
     def __init__(self, features_path='data/processed/features_pl.parquet',
                  calendar_path='data/processed/calendar_dim.parquet',
@@ -284,8 +291,4 @@ class FeatureStore:
         max_capacity = max_capacity or self.line_max_capacity.get(line_name, self.global_average_max)
         if max_capacity is None or max_capacity == 0: return "Unknown"
 
-        occupancy_rate = prediction_value / max_capacity
-        if occupancy_rate < 0.30: return "Low"
-        if occupancy_rate < 0.60: return "Medium"
-        if occupancy_rate < 0.90: return "High"
-        return "Very High"
+        return crowd_level(prediction_value / max_capacity)
