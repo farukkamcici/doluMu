@@ -1,25 +1,36 @@
-import { parseClock } from './time';
+/** One direction of today's timetable, in minutes after today's midnight in Istanbul. */
+export interface DayTimes {
+  /** Trips after the coming midnight included (1440 and more). Null when today's are unknown and only last night's are known. */
+  times: number[] | null;
+  /** What yesterday's timetable still has after midnight. */
+  late: number[];
+}
 
 export interface Departure {
   label: string;
-  /** Minutes since service-day start; values past midnight continue above 1440. */
   minutes: number;
 }
 
-/** Timetables list post-midnight trips last ("00:15" after "23:50"); keep them in order. */
-export function toDepartures(times: string[] | undefined): Departure[] {
-  const out: Departure[] = [];
-  let offset = 0;
-  let previous = -1;
-  for (const label of times ?? []) {
-    const base = parseClock(label);
-    if (base == null) continue;
-    // Only a big step back is midnight ("23:56" → "00:26"). Timetables also contain small
-    // inversions ("07:14 07:04" where branches interleave); those are sorted, not a new day.
-    if (base + offset < previous - 720) offset += 1440;
-    const minutes = base + offset;
-    previous = Math.max(previous, minutes);
-    out.push({ label, minutes });
-  }
-  return out.sort((a, b) => a.minutes - b.minutes);
+const departures = (minutes: number[]): Departure[] =>
+  [...new Set(minutes)]
+    .sort((a, b) => a - b)
+    .map((m) => ({ label: `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`, minutes: m }));
+
+/** The whole timetable, each minute once. */
+export const wholeDay = ({ times }: DayTimes) => departures(times ?? []);
+
+/** What is still to come: the rest of last night, then today. Null when nothing of it is left and today's are unknown: that is not "no more". */
+export function coming({ times, late }: DayTimes, now: number): Departure[] | null {
+  const left = departures([...late, ...(times ?? [])]).filter((d) => d.minutes >= now);
+  return left.length || times ? left : null;
 }
+
+/** Bus directions of a line page. One that İETT does not run any more has none, whatever timetable is still at hand. */
+export function shownDirections<D extends string>(all: D[], retired: boolean, stops: (d: D) => number, day: (d: D) => DayTimes | null | undefined): D[] {
+  if (retired) return [];
+  const live = all.filter((d) => stops(d) > 0);
+  return live.length ? live : all.filter((d) => (day(d)?.times?.length ?? 0) > 0);
+}
+
+/** "in 5 min" for the next hour, then the time itself: the first departure of the morning is five hours away. */
+export const soon = (inMin: number) => inMin < 60;

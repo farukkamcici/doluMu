@@ -16,7 +16,7 @@ What the parts are, how they ship and how to run them locally. How the productio
   `/api/live/*` to the live server.
 - What the pages mainly show (crowd board, city context, status, bus lines, stops) comes from the app API, because only it gets
   fresh İBB data: İBB does not answer servers outside Türkiye. So deploy the app API before a website change that needs a new field.
-- `/api/live/*` remains for fares, car parks, departures and the bus registry. It runs the website's own loaders
+- `/api/live/*` remains for car parks and the bus registry. It runs the website's own loaders
   (`frontend/src/lib/live`) as a small Node server (Hono) with a cache in memory: an old answer is served while a new one is fetched.
 - The engine's image installs only runtime dependencies (`requirements-api.txt`), locked by `constraints-api.txt` to the exact versions the
   forecasts were produced with. Don't upgrade those pins casually: model outputs must stay identical (thesis). Training dependencies

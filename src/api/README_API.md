@@ -37,7 +37,7 @@ For other docs, see:
 The Istanbul Transport API is a high-performance FastAPI-based backend that delivers **24-hour crowding predictions** for Istanbul's public transportation network (metro and bus lines). The system combines:
 
 - **Machine Learning**: LightGBM gradient boosting model trained on historical passenger data
-- **Real-Time Data**: Weather forecasting and live metro schedules
+- **Real-Time Data**: Weather forecasting
 - **Smart Caching**: Multi-layer caching strategy for sub-second response times
 - **Automated Jobs**: Daily forecast generation and data maintenance
 
@@ -298,20 +298,15 @@ return {hour: FALLBACK_WEATHER_DATA for hour in range(24)}
 
 ### 5. Metro Service (`services/metro_service.py`)
 
-**Purpose**: Static topology data and live schedule integration
+**Purpose**: Static topology data
 
-**Data Sources**:
+**Data Source**:
 
-1. **Static Topology** (`public/data/metro_topology.json`):
+**Static Topology** (`public/data/metro_topology.json`):
    - Metro lines (M1A, M1B, M2, M3, M4, M5, M6, M7, M8, M9, M12, T1, T3, T4, T5, F1, F4, TF1, TF2)
    - Station coordinates (lat/lng)
    - Accessibility metadata (elevators, escalators, WC, baby room)
    - Direction mappings (each station → valid directions)
-
-2. **Live Metro Istanbul API**:
-   - Real-time train schedules
-   - Station-to-station travel times
-   - Service disruptions (alerts)
 
 **Caching Strategy**:
 
@@ -319,59 +314,13 @@ return {hour: FALLBACK_WEATHER_DATA for hour in range(24)}
 |-----------|-----|-----------|
 | Topology (static) | In-memory (forever) | Loaded at startup, rarely changes |
 | Station list | 1 hour | Semi-static infrastructure data |
-| Train schedules | Database cache | Newest stored one, any age |
 
-**Metro Schedule Cache Architecture**:
-
-```python
-# Daily prefetch job (03:15 AM)
-for each (station_id, direction_id) pair in topology:
-    payload = fetch_from_metro_api(station_id, direction_id)
-    store_in_database(
-        station_id, direction_id, 
-        valid_for=today, 
-        payload=payload
-    )
-
-# Request-time cache lookup
-cached = db.query(MetroScheduleCache).filter(
-    station_id == X,
-    direction_id == Y,
-    valid_for == today
-).first()
-
-if cached:
-    return cached.payload  # Instant response
-else:
-    fallback_to_api()      # Fetch on-demand if missing
-```
-
-**Fallback Handling**:
-1. Try today's cache → Return immediately
-2. Try yesterday's cache (stale) → Return with warning
-3. Fetch from API → Store for future requests
-4. API timeout → Return last known good data (up to 7 days old)
+Timetables are not served here: the app API has them (repo `dolumu-mobile`, `apps/feed`). `services/stored_trips.py` counts trains per hour
+for the forecasts with the last rows of `metro_schedules`, and for the rerun of an old day those of `bus_schedules` (October 2026).
 
 ---
 
-### 6. Bus Schedule Cache (`services/bus_schedule_cache.py`)
-
-**Purpose**: Persist IETT planned bus schedules in Postgres to avoid runtime SOAP/XML timeouts.
-
-**Data Source**:
-- IETT SOAP API: `https://api.ibb.gov.tr/iett/UlasimAnaVeri/PlanlananSeferSaati.asmx` (`GetPlanlananSeferSaati_XML`)
-
-**Cache Key**:
-- `(line_code, valid_for, day_type)` where `day_type` is `I` (weekday), `C` (Saturday), `P` (Sunday)
-
-**Behavior**:
-- Nightly prefetch seeds today's schedules at 04:15 (Europe/Istanbul).
-- Request-time fallback: if a user requests at e.g. 02:00 and today's row is missing, the API fetches upstream on-demand, stores it, and returns it.
-- Stale tolerance: serve the latest successful cached row (up to 2 days old) when today's cache is missing.
-
----
-
-### 7. Capacity Store (`services/capacity_store.py`)
+### 6. Capacity Store (`services/capacity_store.py`)
 
 **Purpose**: Provide line-level capacity metadata used to compute interpretable occupancy percentages.
 
@@ -437,12 +386,12 @@ else:
 ```
 
 **Additional Capacity Fields (when available)**:
-- `trips_per_hour`: Integer trips per hour derived from schedule data.
+- `trips_per_hour`: Trips per hour the capacity was calculated with (1 for buses and ferries).
 - `vehicle_capacity`: Per-departure vehicle capacity used to compute `max_capacity`.
 
 
 **Service Hours Logic**:
-- Checks schedule data to determine operational hours
+- Rail lines: first and last train of the topology; buses and ferries: every hour counts as in service
 - Marks out-of-service hours with `in_service: false`
 - Nullifies prediction values for non-operational hours
 - Adds +1 hour buffer after last departure (vehicles in transit)
@@ -606,7 +555,7 @@ replacements = {
 **Status Types**:
 - `ACTIVE`: Normal operations
 - `WARNING`: Service alerts present
-- `OUT_OF_SERVICE`: Line not operating (based on schedule)
+- `OUT_OF_SERVICE`: Line not operating (rail lines, by first and last train)
 
 ---
 
@@ -658,43 +607,6 @@ replacements = {
 - `updated_at`: when the stations were read from Metro İstanbul
 - `accessibility.has_elevator` / `has_escalator`; `elevator_count` / `escalator_count` are 0 or `null` (the number is not known)
 - `coordinates` is `null` when unknown; 404 for an unknown line, 503 when no stations are stored for it
-
----
-
-#### `POST /api/metro/schedule`
-
-**Description**: Newest stored timetable of a station/direction, any age, its day in `ValidFor`. Never a live request.
-404 for an unknown pair, 503 when nothing is stored.
-
-**Request Body**:
-```json
-{
-  "BoardingStationId": 123,
-  "DirectionId": 1,
-  "DateTime": "2025-01-15T14:00:00"  // Optional
-}
-```
-
-**Response** (Cached from database if available):
-```json
-{
-  "Success": true,
-  "Data": [
-    {
-      "LastStation": "Hacıosman",
-      "TimeInfos": {
-        "Times": ["14:05", "14:12", "14:19", "14:26"]
-      }
-    }
-  ]
-}
-```
-
-**Cache Strategy**:
-1. Check database for today's cached schedule
-2. If missing, fetch from Metro API and store
-3. If API fails, return stale cache (up to 2 days old)
-4. Daily prefetch job updates all schedules at 03:15 AM
 
 ---
 
@@ -829,30 +741,6 @@ Bulk Insert to Database (PostgreSQL)
     └─ ON CONFLICT DO UPDATE
 ```
 
-### 3. Metro Schedule Pipeline
-
-```
-Daily Prefetch Job (03:15 AM)
-    ↓
-For each (station_id, direction_id) pair:
-    ├─ Fetch from Metro Istanbul API
-    ├─ Store in MetroScheduleCache table
-    └─ Log fetch status (SUCCESS/FAILED)
-    ↓
-Failed pairs → Retry job (every 30 minutes)
-    ├─ Exponential backoff
-    ├─ Max 10 retry attempts
-    └─ Mark as abandoned if still failing
-
-API Request (/metro/schedule)
-    ↓
-Newest stored timetable of the pair
-    ├─ Found (any age) → Return with `ValidFor`
-    └─ None → 503 at once
-```
-
----
-
 ## Machine Learning Integration
 
 ### Model Specifications
@@ -939,7 +827,7 @@ else: crowd_level = "Very High"
 ```
 Layer 1: Database (PostgreSQL)
 ├─ DailyForecast table (indexed by line_name, date, hour)
-├─ MetroScheduleCache (indexed by station_id, direction_id, valid_for)
+├─ MetroScheduleCache (October 2026, read by the forecasts only)
 └─ Persistent across restarts
 
 Layer 2: In-Memory (Python)
@@ -960,8 +848,6 @@ Layer 3: Application State (Singleton)
 |-----------|---------|--------------|
 | Forecast retrieval (cached) | <50ms | PostgreSQL index on (line_name, date, hour) |
 | Line search | <100ms | Database LIKE query with relevance ranking |
-| Metro schedule (cached) | <30ms | Database cache + JSON serialization |
-| Metro schedule (API fallback) | 1-3s | Upstream Metro Istanbul API latency |
 | Route polyline | <10ms | In-memory JSON lookup |
 | Batch forecast (500 lines × 24h) | 15s | Polars batch processing + LightGBM vectorization |
 
@@ -1039,43 +925,14 @@ CREATE INDEX idx_line_search
 }
 ```
 
-#### 4. Metro Schedule Prefetch
-- **Schedule**: Every day at 03:15 AM
-- **Function**: `prefetch_metro_schedules()`
-- **Coverage**: All station/direction pairs (~200 combinations)
-- **Strategy**: Parallel API calls with rate limiting
-- **Fallback**: Retry failed pairs every 30 minutes (max 10 attempts)
-
-**Workflow**:
-```python
-for (station_id, direction_id) in all_metro_pairs:
-    try:
-        payload = fetch_from_metro_api(station_id, direction_id)
-        store_in_database(station_id, direction_id, valid_for=today, payload)
-    except APITimeout:
-        add_to_retry_queue(station_id, direction_id)
-
-if retry_queue:
-    schedule_retry_job(interval=30_minutes)
-```
-
-#### 5. Bus Schedule Prefetch
-- **Schedule**: Every day at 04:15 AM
-- **Function**: `prefetch_bus_schedules()`
-- **Coverage**: All bus lines where `transport_type_id == 1` (~938 lines)
-- **Fallback**: Retry failed lines every 30 minutes (max 10 attempts)
-
 ### Job Monitoring
 
 A run that did not do its work is `FAILED` in `job_executions` and raises, so the scheduler logs an error instead of "executed successfully":
 
-- **Timetables**: none fetched, or more than a tenth of the bus lines (any metro station) missing. After five lines or stations in a row
-  that could not be reached, the rest is not tried in this run. A retry puts what failed at the back of its queue.
 - **Forecast**: a day without any forecast. **Quality check**: any issue.
-- `SKIPPED` is a job turned off on purpose (`METRO_CACHE_FREEZE`).
 
 `GET /api/health/jobs` (public) answers 200, or 503 with the names of the nightly jobs whose work is missing:
-`{"failing": ["bus_schedule_prefetch"]}`. It looks at the stored timetables and forecasts of the last night's days (until 06:00 the night
+`{"failing": ["daily_forecast"]}`. It looks at the stored forecasts of the last night's days (until 06:00 the night
 before), so a retry or a start by hand that completed the work counts. Only the cleanup is read from `job_executions`.
 
 **Metrics Tracked**:
@@ -1095,11 +952,6 @@ job_stats = {
 - Next run time for each job
 - Historical run counts and error rates
 - Last execution status and duration
-
-**Bus Cache Admin API**:
-- `GET /api/admin/bus/cache/status`
-- `POST /api/admin/bus/cache/refresh`
-- `POST /api/admin/bus/cache/cleanup`
 
 ---
 
@@ -1138,18 +990,6 @@ MetroScheduleCache
     └─ source_status
     
     UNIQUE(station_id, direction_id, valid_for)
-
-BusScheduleCache
-    |
-    |- line_code
-    |- valid_for (date)
-    |- day_type (I/C/P)
-    |- payload (JSONB)
-    |- fetched_at
-    |- source_status
-    |
-    UNIQUE(line_code, valid_for, day_type)
-
 
 JobExecution
     │
@@ -1202,7 +1042,7 @@ CREATE TABLE daily_forecasts (
 **Size**: ~12,000 rows per day × 3 days retention = 36,000 rows
 
 #### `metro_schedules`
-Cached metro timetables from IBB Metro Istanbul API.
+Metro timetables of October 2026, the last the server could read. The forecasts count a rail line's trains with them: do not delete the rows.
 
 ```sql
 CREATE TABLE metro_schedules (
@@ -1221,27 +1061,6 @@ CREATE TABLE metro_schedules (
 );
 ```
 
-**Refresh Strategy**: Daily prefetch at 03:15 AM
-
-#### `bus_schedules`
-Cached IETT planned bus schedules (PlanlananSeferSaati) per line.
-
-```sql
-CREATE TABLE bus_schedules (
-    id SERIAL PRIMARY KEY,
-    line_code VARCHAR NOT NULL,
-    valid_for DATE NOT NULL,
-    day_type CHAR(1) NOT NULL,
-    payload JSONB NOT NULL,
-    fetched_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
-    source_status VARCHAR DEFAULT 'SUCCESS',
-    error_message TEXT,
-    UNIQUE (line_code, valid_for, day_type)
-);
-```
-
-**Refresh Strategy**: Daily prefetch at 04:15 AM
-
 ---
 
 ## Capacity & Trips-Per-Hour
@@ -1249,7 +1068,7 @@ CREATE TABLE bus_schedules (
 Capacity is treated as a first-class signal to make crowding forecasts explainable:
 
 - `vehicle_capacity`: per-departure capacity (static for rail; inferred for buses via capacity snapshots).
-- `trips_per_hour`: derived from schedule sources (cached metro schedules, cached bus schedules, or Marmaray static schedule).
+- `trips_per_hour`: for rail lines the last stored metro timetables (`metro_schedules`, October 2026), for Marmaray its static schedule, for buses and ferries one trip an hour. The rerun of a day in October 2026 still counts the bus timetables stored then (`bus_schedules`).
 - `max_capacity`: computed as `vehicle_capacity * trips_per_hour` when both are available; otherwise falls back to safer defaults.
 
 This data is stored with forecasts (`daily_forecasts`) so the UI can show both occupancy and the assumptions behind it.
@@ -1290,17 +1109,12 @@ GET /v1/forecast?latitude=41.0082&longitude=28.9784
 
 **Endpoints Used**:
 
-1. **GetTimeTable** (POST)
-   - Retrieves train schedules for a station/direction
-   - Returns: Departure times, destination station
-   - Used for: Schedule widgets, live arrival predictions
-
-2. **GetStationBetweenTime** (POST)
+1. **GetStationBetweenTime** (POST)
    - Calculates travel duration between stations
    - Returns: List of intermediate stations with travel times
    - Not used: the server gets no answer and nothing is stored
 
-3. **GetStationById** (GET)
+2. **GetStationById** (GET)
    - Fetches station metadata (coordinates, accessibility)
    - Returns: Station details, elevator/escalator counts
    - Used for: Station info cards, accessibility information
@@ -1308,7 +1122,6 @@ GET /v1/forecast?latitude=41.0082&longitude=28.9784
 **Authentication**: Public API (no API key required)
 
 **Caching**:
-- Schedules: Database cache (daily prefetch)
 - Travel times: 24-hour TTL cache (in-memory)
 - Station metadata: 1-hour TTL cache
 

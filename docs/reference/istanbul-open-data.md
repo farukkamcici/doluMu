@@ -119,7 +119,8 @@ iett("FiloDurum/SeferGerceklesme.asmx", "GetHatOtoKonum_json", HatKodu="500T")
 | `… GetGaraj_json()` | 86 garaj ve konumları | ✅ |
 | `ibb/ibb.asmx` · `DurakDetay_GYY_wYonAdi(hat_kodu)` | Hattın **iki yöndeki sıralı durakları**, yön adlarıyla (XML DataSet) | ✅ |
 | `… HatServisi_GYY(hat_kodu)` | Hat adı, durum, bölge, sefer süresi (XML) | ✅ |
-| `UlasimAnaVeri/PlanlananSeferSaati.asmx` · `GetPlanlananSeferSaati_json(HatKodu)` | Planlı kalkış saatleri; gün tipi `I` hafta içi, `C` cumartesi, `P` pazar | ✅ |
+| `UlasimAnaVeri/PlanlananSeferSaati.asmx` · `GetPlanlananSeferSaati_json(HatKodu)` | Planlı kalkış saatleri; gün tipi `I` hafta içi, `C` cumartesi, `P` pazar | ❌ 500 (2026-12-23) |
+| `POST iett.istanbul/tr/RouteStation/GetScheduledDepartureTimes` (`hCode`, `lngid=1`) | The timetable on İETT's own site, as HTML: two tables (`G`, `D`), a column each for weekday, Saturday, Sunday | ✅ 2026-12-23 |
 
 ### Geçmiş (ibb360)
 
@@ -219,7 +220,7 @@ Ulaşım için en işe yarar olanlar. Ad = `package_show?id=` değeri.
 
 | Kaynak | Kod |
 |---|---|
-| Metro İstanbul | `frontend/src/lib/live/metro.ts`, `src/api/clients/metro_api.py` |
+| Metro İstanbul | `frontend/src/lib/live/metro.ts` |
 | İETT canlı ve ana veri | `frontend/src/lib/live/iett.ts`, `src/api/services/iett_registry.py` |
 | `iett_daily_journeys` (2023-04-27 – 2026-10-17) | `src/api/routers/bus_history.py` (`GET /api/bus/journeys.csv?line=&from=&to=`) |
 | İSPARK | `frontend/src/lib/live/city.ts` |

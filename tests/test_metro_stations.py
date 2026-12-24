@@ -1,8 +1,6 @@
-"""Offline: stations and timetables come from what is stored, without asking Metro İstanbul."""
+"""Offline: stations come from what is stored, without asking Metro İstanbul."""
 
 import os
-from datetime import date
-from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 
@@ -11,8 +9,6 @@ from fastapi.testclient import TestClient
 
 # The router imports the database and sign-in modules, which need these to load; nothing connects or signs.
 with patch.dict(os.environ, {"POSTGRES_PORT": "5432", "JWT_SECRET_KEY": "test"}):
-    from src.api.clients.metro_api import metro_api_client
-    from src.api.db import get_db
     from src.api.routers import metro
 
 
@@ -20,9 +16,8 @@ class MetroStationsTests(TestCase):
     def setUp(self):
         app = FastAPI()
         app.include_router(metro.router)
-        app.dependency_overrides[get_db] = lambda: None
         self.client = TestClient(app)
-        offline = patch.object(metro_api_client.session, "request", side_effect=AssertionError("asked Metro İstanbul"))
+        offline = patch("requests.sessions.Session.request", side_effect=AssertionError("asked Metro İstanbul"))
         offline.start()
         self.addCleanup(offline.stop)
 
@@ -60,19 +55,5 @@ class MetroStationsTests(TestCase):
         with patch.object(metro.metro_service, "get_stations", return_value=[]):
             self.assertEqual(self.stations("M2").status_code, 503)
 
-    def ask(self, what, station=24, direction=None):
-        direction = direction or metro.metro_service.get_station_directions("M2", 24)[0]["id"]
-        return self.client.post(f"/metro/{what}", json={"BoardingStationId": station, "DirectionId": direction})
-
-    def test_timetable_is_the_stored_one_with_its_day_or_nothing(self):
-        stored = {"Success": True, "Data": [{"TimeInfos": {"Times": ["06:00"]}}]}
-        cache = patch.object(metro.metro_schedule_cache_service, "get_cached_schedule")
-        with cache as get:
-            get.return_value = (stored, True, SimpleNamespace(valid_for=date(2026, 10, 21)))
-            self.assertEqual(self.ask("schedule").json(), {**stored, "ValidFor": "2026-10-21"})
-            get.return_value = (None, True, None)
-            self.assertEqual(self.ask("schedule").status_code, 503)
-            self.assertEqual(self.ask("schedule", station=999999).status_code, 404)
-
     def test_travel_times_are_said_to_be_missing_at_once(self):
-        self.assertEqual(self.ask("duration").status_code, 503)
+        self.assertEqual(self.client.post("/metro/duration", json={}).status_code, 503)

@@ -1,4 +1,4 @@
-// Shapes returned by our /api/live/* routes (shared by route handlers and client hooks).
+// Shapes returned by our /api/live/* and /api/app/* routes (shared by route handlers and client hooks).
 
 export interface MetroLineFacts {
   lengthKm: number | null;
@@ -62,13 +62,6 @@ export interface MetroStatus {
     outages: EquipmentOutage[];
   } | null;
   fetchedAt: string;
-}
-
-export interface MetroDepartures {
-  stationId: number;
-  /** Metro İstanbul line code, e.g. "M2", "M1A". */
-  line: string;
-  directions: { id: number; towards: string; times: string[] }[];
 }
 
 export interface Fare {

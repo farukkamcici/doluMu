@@ -6,7 +6,7 @@
 
 ## Technical Abstract
 
-This project implements a **LightGBM-based global forecasting model** for hourly public transportation ridership prediction in Istanbul. The current production model (`lgbm_transport_v7`) uses a stable **18-column feature set** (lags/rolling stats + weather + calendar + categorical line code) and is served by a **FastAPI** backend with **PostgreSQL persistence**, a **Polars-backed FeatureStore**, and **APScheduler** jobs for automated forecast generation and cache prefetch.
+This project implements a **LightGBM-based global forecasting model** for hourly public transportation ridership prediction in Istanbul. The current production model (`lgbm_transport_v7`) uses a stable **18-column feature set** (lags/rolling stats + weather + calendar + categorical line code) and is served by a **FastAPI** backend with **PostgreSQL persistence**, a **Polars-backed FeatureStore**, and **APScheduler** jobs for automated forecast generation.
 
 The UI is a mobile-first **Next.js 16** web app (TypeScript, TanStack Query, Tailwind, next-intl TR/EN, MapLibre GL on a recoloured OpenFreeMap basemap). Its home screen is a network map of Istanbul rail + Metrobüs whose line widths show forecast riders per hour; crowd levels are **relative to each line's own daily peak** and the app suggests quieter hours; see `frontend/DESIGN.md` for the product and design decisions.
 
@@ -28,7 +28,7 @@ For day-to-day tasks, prefer:
 
 - **Model**: Promoted `lgbm_transport_v7` as the API default and added blacklist-based split filtering (`config/data_filters.yaml`, `src/model/config/v7.yaml`).
 - **Capacity**: Added capacity artifacts + `CapacityStore`, exposed `/api/capacity/*`, and persisted `trips_per_hour` / `vehicle_capacity` for explainable occupancy forecasts.
-- **Schedules**: Added Postgres-backed bus schedule prefetch caching and Marmaray static schedule integration; rail capacity overrides live in `config/rail_capacity.yaml`.
+- **Schedules**: Marmaray static schedule integration; rail capacity overrides live in `config/rail_capacity.yaml`.
 
 ---
 
@@ -82,7 +82,7 @@ The codebase follows a **modular data science architecture** with clear separati
 4. **API Service** (`src/api/`):
    - `main.py`: FastAPI app with model loading, CORS, and JWT authentication
    - `auth.py`: JWT token generation, bcrypt password hashing, protected route dependencies
-   - `scheduler.py`: APScheduler integration with 5 automated cron jobs (bus schedule prefetch, metro timetable prefetch, forecast generation, cleanup, quality-check)
+   - `scheduler.py`: APScheduler integration with the automated jobs (forecast generation, cleanup, quality check, notifications)
    - `services/store.py`: **Feature Store** with multi-year seasonal lag fallback strategy
    - `services/batch_forecast.py`: Batch prediction service with retry logic and fallback statistics
    - `routers/`: RESTful endpoints for forecasting, nowcasting, admin operations, and line search
@@ -257,11 +257,10 @@ Crowd levels are derived from the **occupancy rate** against the same `max_capac
 
 ### Where Capacity Inputs Come From
 
-During the batch job, `trips_per_hour` is computed per line/hour using cached schedule sources:
+During the batch job, `trips_per_hour` is set per line/hour:
 
-- **Bus lines**: Postgres-backed IETT planned schedule cache (`src/api/services/bus_schedule_cache.py`), aggregated across `G` + `D`.
-- If a cached schedule is missing, the batch job falls back to a conservative pattern (1 trip/hour) so capacity math stays defined.
-- **Metro/rail lines**: Postgres-backed Metro timetable cache (`src/api/services/metro_schedule_cache.py`), derived using **terminus-only** departures to avoid inflating counts.
+- **Buses and ferries**: 1 trip/hour, so that the capacity stays defined. Until October 2026 İETT's planned timetable was counted; the rerun of a day of that time still does (`bus_schedules`, do not delete its rows).
+- **Metro/rail lines**: the last stored Metro İstanbul timetables, of October 2026 (`metro_schedules`, `src/api/services/stored_trips.py`), **terminus-only** departures to avoid inflating counts. Nothing writes this table any more; do not delete its rows.
 - **Marmaray**: Static schedule integration (`src/api/services/marmaray_service.py`) reading `frontend/public/data/marmaray_static_schedule.json`.
 
 `vehicle_capacity` is sourced from `CapacityStore`:
@@ -274,7 +273,7 @@ During the batch job, `trips_per_hour` is computed per line/hour using cached sc
 
 The forecast API marks hours outside service windows as **Out of Service** and nulls the predicted fields.
 
-- Service windows are derived from **metro topology** (`first_time`/`last_time`) for rail, and from cached IETT schedules for buses.
+- Service windows are derived from **metro topology** (`first_time`/`last_time`) for rail. For buses every hour is shown.
 - For out-of-service hours, the API returns `predicted_value: null`, `occupancy_pct: null`, `crowd_level: "Out of Service"`, while keeping the stored capacity fields for interpretability.
 
 
@@ -287,28 +286,23 @@ The forecast API marks hours outside service windows as **Out of Service** and n
 
 **Cron Job Architecture** (`src/api/scheduler.py`):
 
-The platform runs an **AsyncIOScheduler** (timezone: `Europe/Istanbul`) and schedules jobs in an order that keeps schedule caches warm before forecast generation.
+The platform runs an **AsyncIOScheduler** (timezone: `Europe/Istanbul`) for its nightly jobs.
 
 **Scheduled jobs (default times):**
 
-1. **Bus schedule prefetch** (`prefetch_bus_schedules`) — **00:10**
-   - Prefetches and persists IETT planned schedules into Postgres (`bus_schedules`) for the forecast horizon.
-
-2. **Metro timetable prefetch** (`prefetch_metro_schedules`) — **02:30**
-   - Prefetches and persists Metro Istanbul timetables into Postgres (`metro_schedules`).
-   - Maintains a retry loop for failed station/direction pairs.
-
-3. **Daily forecast generation** (`generate_daily_forecast`) — **04:00**
+1. **Daily forecast generation** (`generate_daily_forecast`) — **04:00**
    - Runs `run_daily_forecast_job()` for **T...T+1** by default (configurable).
    - Batch-predicts all `(line, hour)` pairs and persists forecasts into `daily_forecasts`.
    - Stores `max_capacity`, `trips_per_hour`, and `vehicle_capacity` alongside `predicted_value` to make occupancy explainable.
    - Includes retry scheduling with exponential backoff on failures.
 
-4. **Cleanup old forecasts** (`cleanup_old_forecasts`) — **04:15**
+2. **Cleanup old forecasts** (`cleanup_old_forecasts`) — **04:15**
    - Maintains a rolling retention window (minimum 3 days).
 
-5. **Data quality check** (`data_quality_check`) — **04:30**
+3. **Data quality check** (`data_quality_check`) — **04:30**
    - Verifies forecast coverage for yesterday, today and tomorrow.
+
+The timetables people see are not made here: the app API has them (repo `dolumu-mobile`, `apps/feed`).
 
 A run that brought nothing is `FAILED`; `GET /api/health/jobs` names such jobs (`src/api/README_API.md`, Job Monitoring).
 
@@ -328,10 +322,6 @@ A run that brought nothing is `FAILED`; `GET /api/health/jobs` names such jobs (
 
 **Manual forecast trigger (background task)**:
 - `POST /api/admin/forecast/trigger` (params: `target_date`, `num_days`)
-
-**Schedule cache operations**:
-- Metro: `GET /api/admin/metro/cache/status`, `POST /api/admin/metro/cache/refresh`, `POST /api/admin/metro/cache/cleanup`
-- Bus: `GET /api/admin/bus/cache/status`, `POST /api/admin/bus/cache/refresh`, `POST /api/admin/bus/cache/cleanup`
 
 **Job recovery**:
 - `POST /api/admin/jobs/reset` (marks stuck RUNNING jobs as FAILED)
@@ -383,9 +373,9 @@ A run that brought nothing is `FAILED`; `GET /api/health/jobs` names such jobs (
 
 ### Frontend Route System
 
-The line page draws the route returned by `GET /api/lines/{code}/route` (per direction) for buses, and the station sequence from `frontend/public/data/metro_topology.json` for rail lines (`frontend/src/components/line/RouteCard.tsx`). Direction labels come from the `meta` block of `GET /api/lines/{code}/schedule`.
+The line page draws the route returned by `GET /api/lines/{code}/route` (per direction) for buses, and the station sequence from `frontend/public/data/metro_topology.json` for rail lines (`frontend/src/components/line/RouteCard.tsx`).
 
-### Metro Topology & Schedule Integration
+### Metro Topology
 
 **Static Topology Builder** (`src/data_prep/fetch_metro_topology.py`):
 - Loads curated line metadata from `data/raw/metro_lines_v1.json` and fetches the rest from Metro Istanbul APIs:
@@ -395,12 +385,11 @@ The line page draws the route returned by `GET /api/lines/{code}/route` (per dir
 - Bundles helper `update_directions.py` to normalize direction labels and IDs before loading into the frontend.
 
 **Backend Metro Router** (`src/api/services/metro_service.py`, `src/api/routers/metro.py`):
-- Loads the JSON topology into memory and exposes `/metro/topology`, `/metro/lines/{code}`, `/metro/schedule` (stored timetables only), and admin cache endpoints with dedicated Pydantic schemas in `src/api/schemas.py`.
-- Converts Metro Istanbul timetable responses into the normalized structure (destination, `TimeInfos`, `RemainingMinutes`) consumed by the frontend.
+- Loads the JSON topology into memory and exposes `/metro/topology`, and `/metro/lines/{code}` with dedicated Pydantic schemas in `src/api/schemas.py`.
 
 **Frontend Metro Experience**:
 - Rail lines use their official Metro İstanbul colour and name, show operating hours from the topology, and draw stations on the route map.
-- Minute-level metro timetables are not shown while the Metro İstanbul API issue persists (backend freeze mode, see `docs/subsystems/metro-cache-freeze-mode.md`).
+- The next trains of a station come from the app API (`/api/app/trains/{station}`).
 
 **M1 Branch Handling (M1A / M1B)**:
 - `/lines/search` exposes `M1A` and `M1B` as separate selectable lines (branch-correct station lists + direction IDs) while `/forecast/{line}` aliases both to the same underlying `M1` prediction rows.

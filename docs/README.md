@@ -18,15 +18,13 @@ Documentation for **DoluMu** — Istanbul public-transit crowding prediction. Fo
 
 ## Subsystems
 
-- [subsystems/metro-integration.md](subsystems/metro-integration.md) — Metro İstanbul API integration, topology, timetables.
-- [subsystems/metro-cache-strategy.md](subsystems/metro-cache-strategy.md) — Stale-while-revalidate caching for metro timetables.
-- [subsystems/metro-cache-freeze-mode.md](subsystems/metro-cache-freeze-mode.md) — Freeze mode used while the upstream Metro API is down (`METRO_CACHE_FREEZE=1`).
+- [subsystems/metro-integration.md](subsystems/metro-integration.md) — Metro İstanbul API integration, topology.
 - [subsystems/bus-capacity-snapshots.md](subsystems/bus-capacity-snapshots.md) — Bus vehicle-mix capacity snapshots.
 - [subsystems/capacity-integration.md](subsystems/capacity-integration.md) — Capacity-aware forecast integration.
 
 ## Seeds
 
-- [`../seeds/metro_schedules_2026-01-17.sql.gz`](../seeds/metro_schedules_2026-01-17.sql.gz) — Frozen `metro_schedules` snapshot, restored into a fresh database because the upstream Metro API is unavailable. See [metro-cache-freeze-mode.md](subsystems/metro-cache-freeze-mode.md).
+- [`../seeds/metro_schedules_2026-01-17.sql.gz`](../seeds/metro_schedules_2026-01-17.sql.gz) — Frozen `metro_schedules` snapshot, for a fresh database: the forecasts count a rail line's trains with this table.
 
 ---
 

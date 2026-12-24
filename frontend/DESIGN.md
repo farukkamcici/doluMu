@@ -92,7 +92,7 @@ route'larını çağırır; bunlar sunucuda İBB'ye gider ve sonucu CDN'de önbe
 |---|---|---|---|
 | `/api/live/metro/network` | Metro İstanbul `GetLines`, `GetStations` | 6 sa | Harita ağı, istasyonlar (yeni istasyonlar dahil), hat künyesi, hizmet saatleri |
 | `/api/live/metro/status` | `GetServiceStatuses`, `GetAnnouncements`, `GetFaultyEquipment*` | 2 dk | Aksama bandı, haritada kırmızı kesik çizgi, asansör/yürüyen merdiven arızaları |
-| `/api/live/fares` | `GetTicketPrice` | 1 gün | Ücret bilgisi |
+| `/api/app/fares` | `GetTicketPrice` (app API) | 1 gün | Ücret bilgisi |
 | `/api/live/bus/lines` | İETT `GetHat_json` | 6 sa | Güncel hat adları, artık çalışmayan hatların gizlenmesi, yeni hatların eklenmesi, "2 biletli" tarifesi |
 | `/api/live/bus/[code]` | İETT `DurakDetay_GYY_wYonAdi` | 1 gün | Sıralı duraklar, gerçek yön adları |
 | `/api/live/bus/[code]/vehicles` | İETT `GetHatOtoKonum_json` | 30 sn | Canlı otobüsler (harita + durak şeridi), varış süreleri |
@@ -123,7 +123,7 @@ eski veriyi ezmez, değişiklik varsa main'e commit atılır ve Vercel yayınlar
 (`GetDurak_json`); durak sayfasında başlıkta gösterilir. Durak sayfasındaki hatlar en yakın varışa göre sıralanır.
 
 **Sıradaki trenler.** İstasyon kartı ve "yakınındaki istasyonlar" listesi, Metro İstanbul'un `GetTimeTable` servisinden
-o günün kalkışlarını alır (`/api/live/metro/departures/{istasyonId}`, 30 dk önbellek) ve her yön için sıradaki treni gösterir.
+o günün kalkışlarını alır (`/api/app/trains/{istasyonId}`, 30 dk önbellek) ve her yön için sıradaki treni gösterir.
 
 **Varış süresi.** Araç en yakın durağına yerleştirilir; bir durağa
 kalan süre, duraklar boyunca kalan mesafenin toplam mesafeye oranıyla ölçeklenir. İlk durakta bekleyen

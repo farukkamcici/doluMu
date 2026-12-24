@@ -2,6 +2,7 @@
 import { useTranslations } from 'next-intl';
 import { Skeleton } from '@/components/primitives/Skeleton';
 import { LineBadge } from '@/components/transit/LineBadge';
+import { soon } from '@/lib/departures';
 import { useNextTrains } from '@/lib/live/nextTrains';
 
 /** Next trains from a station, per line and direction (Metro İstanbul's live timetable). */
@@ -24,7 +25,7 @@ export function Departures({ stationIds }: { stationIds: number[] }) {
             {r.next.length ? (
               <span className="shrink-0 text-sm tabular-nums">
                 <span className="font-display font-bold">
-                  {r.inMin! < 1 ? t('now') : t('inMin', { min: r.inMin! })}
+                  {r.inMin! < 1 ? t('now') : soon(r.inMin!) ? t('inMin', { min: r.inMin! }) : r.next[0].label}
                 </span>
                 {r.next.slice(1).map((x) => (
                   <span key={x.minutes} className="text-fg-muted">

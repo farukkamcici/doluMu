@@ -76,7 +76,7 @@ class UserReport(Base):
 
 
 class MetroScheduleCache(Base):
-    """Daily snapshot of Metro Istanbul timetables per station/direction."""
+    """Metro Istanbul timetables per station/direction, the last of October 2026. Only the forecasts read them (stored_trips.py)."""
     __tablename__ = "metro_schedules"
 
     id = Column(Integer, primary_key=True, index=True)
@@ -97,7 +97,7 @@ class MetroScheduleCache(Base):
 
 
 class BusScheduleCache(Base):
-    """Daily snapshot of IETT planned bus schedules per line."""
+    """İETT timetables per line, the last of October 2026. Only the rerun of an old forecast reads them (stored_trips.py)."""
     __tablename__ = "bus_schedules"
 
     id = Column(Integer, primary_key=True, index=True)

@@ -56,16 +56,6 @@ export function useLineStatus(code: string | null, direction?: Direction | null)
   });
 }
 
-export function useSchedule(code: string | null, enabled = true) {
-  return useQuery({
-    queryKey: ['schedule', code],
-    queryFn: () => api.getSchedule(code!),
-    enabled: !!code && enabled,
-    staleTime: HOUR,
-    retry,
-  });
-}
-
 export function useCapacity(code: string | null, enabled = true) {
   return useQuery({
     queryKey: ['capacity', code],

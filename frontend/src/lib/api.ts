@@ -32,14 +32,6 @@ export interface LineStatus {
   next_service_time: string | null;
 }
 
-export interface BusSchedule {
-  G?: string[];
-  D?: string[];
-  meta?: Partial<Record<Direction, { start: string; end: string }>>;
-  has_service_today?: boolean;
-  data_status?: string;
-}
-
 export interface CapacityMeta {
   line_code: string;
   expected_capacity_weighted_int: number | null;
@@ -98,7 +90,6 @@ export const api = {
     request<HourlyForecast[]>(`/forecast/${seg(code)}`, { target_date: date, direction }),
   getStatus: (code: string, direction?: Direction | null) =>
     request<LineStatus>(`/lines/${seg(code)}/status`, { direction }),
-  getSchedule: (code: string) => request<BusSchedule>(`/lines/${seg(code)}/schedule`),
   getCapacity: (code: string) => request<CapacityMeta>(`/capacity/${seg(code)}`),
   submitReport: (payload: ReportPayload) =>
     request<unknown>('/reports', undefined, { method: 'POST', body: JSON.stringify(payload) }),

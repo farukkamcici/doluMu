@@ -6,7 +6,7 @@ import { Hono, type Context } from 'hono';
 import { compress } from 'hono/compress';
 import { cacheStats, cached } from './cache';
 import { installEgress, lastProbe, proxyUrl, startProbe } from './egress';
-import { getFares, getMetroDepartures, getMetroNetwork, getMetroStatus } from '../frontend/src/lib/live/metro';
+import { getMetroNetwork, getMetroStatus } from '../frontend/src/lib/live/metro';
 import { getBusLine, getBusLines, getBusNotices, getBusVehicles, getFleet } from '../frontend/src/lib/live/iett';
 import { getParking } from '../frontend/src/lib/live/city';
 
@@ -37,7 +37,6 @@ app.get('/healthz', health);
 
 const live = new Hono();
 live.get('/healthz', health);
-live.get('/fares', (c) => json(c, 'fares', 86_400, getFares));
 // İETT refreshes positions about once a minute.
 live.get('/fleet', (c) => json(c, 'fleet', 30, getFleet));
 live.get('/parking', (c) => json(c, 'parking', 300, getParking));
@@ -53,12 +52,6 @@ live.get('/bus/:code', (c) => {
 });
 live.get('/metro/network', (c) => json(c, 'metro:network', 21_600, getMetroNetwork));
 live.get('/metro/status', (c) => json(c, 'metro:status', 120, getMetroStatus));
-live.get('/metro/departures/:station', (c) => {
-  const id = Number(c.req.param('station'));
-  if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'bad_station' }, 400);
-  // A day's timetable; refreshed every half hour so a new service day (weekday/weekend) is picked up.
-  return json(c, `metro:departures:${id}`, 1800, () => getMetroDepartures(id));
-});
 app.route('/live', live);
 
 const port = Number(process.env.PORT ?? 8080);

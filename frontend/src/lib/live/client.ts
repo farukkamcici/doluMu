@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import type { HourState } from '@/lib/crowd';
+import type { DayTimes } from '@/lib/departures';
 import { arrivalsCurrent } from './arrivals';
 import type {
   BusLineDetail,
@@ -10,7 +11,6 @@ import type {
   EquipmentOutage,
   Fare,
   ParkingLot,
-  MetroDepartures,
   MetroStatus,
 } from './types';
 
@@ -74,24 +74,52 @@ export interface CityContext {
 export const useCityContext = () =>
   useQuery({ queryKey: ['live', 'context'], queryFn: () => get<CityContext>('/api/app/context'), staleTime: 5 * MINUTE, refetchInterval: 5 * MINUTE, ...quiet });
 
-/** Today's departures per direction for Metro İstanbul station ids (one per line at a transfer). */
-export function useMetroDepartures(stationIds: number[]) {
+/** Planned departures of one day; `date` is the day in Istanbul they are for. */
+interface OfDay {
+  date: string;
+}
+export interface LineTimes extends OfDay {
+  /** Null when no timetable is known for that day. */
+  G: DayTimes | null;
+  D: DayTimes | null;
+}
+interface StationTimes extends OfDay {
+  directions: (DayTimes & { id: number; line: string; towards: string })[];
+}
+
+/** Right after midnight a cache may still answer with yesterday's; that is asked again and not shown. */
+const ofDay = <T extends OfDay>(date: string, path: string) => ({
+  queryFn: () => get<T>(path),
+  staleTime: 30 * MINUTE,
+  refetchInterval: (query: { state: { data?: T } }) => (query.state.data && query.state.data.date !== date ? MINUTE : false),
+  select: (answer: T) => (answer.date === date ? answer : null),
+  ...quiet,
+});
+
+/** Today's timetable of a bus line. */
+export const useLineTimes = (code: string, date: string, enabled = true) =>
+  useQuery({
+    queryKey: ['live', 'line-times', code, date],
+    enabled,
+    ...ofDay<LineTimes>(date, `/api/app/lines/${encodeURIComponent(code)}/times`),
+  });
+
+/** Today's trains per direction for Metro İstanbul station ids (one per line at a transfer). */
+export function useStationTimes(stationIds: number[], date: string) {
   return useQueries({
     queries: stationIds.map((id) => ({
-      queryKey: ['live', 'metro-departures', id],
-      queryFn: () => get<MetroDepartures>(`/api/live/metro/departures/${id}`),
-      staleTime: 30 * MINUTE,
-      ...unlikely,
+      queryKey: ['live', 'station-times', id, date],
+      ...ofDay<StationTimes>(date, `/api/app/trains/${id}`),
     })),
     combine: (results) => ({
-      data: results.flatMap((r) => (r.data ? [r.data] : [])),
+      data: results.flatMap((r, i) => (r.data ? [{ station: stationIds[i], directions: r.data.directions }] : [])),
       loading: results.some((r) => r.isLoading),
     }),
   });
 }
 
 export const useFares = (enabled = true) =>
-  useQuery({ queryKey: ['live', 'fares'], queryFn: () => get<Fare[]>('/api/live/fares'), staleTime: 24 * 60 * MINUTE, enabled, ...unlikely });
+  useQuery({ queryKey: ['live', 'fares'], queryFn: () => get<Fare[]>('/api/app/fares'), staleTime: 24 * 60 * MINUTE, enabled, ...quiet });
 
 /** Every line İETT currently runs (current names, fare tariff). */
 export const useBusRegistry = (enabled = true) =>
