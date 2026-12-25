@@ -49,16 +49,17 @@ export function NowCard({ profile, loading, now, nextServiceTime, coming, onPick
   }
 
   const point = profile.hours[now.hour];
-  if (point.passengers == null) {
+  if (point.state === 'closed' || point.state === 'nodata') {
     const laterToday = profile.serviceHours.find((h) => h > now.hour);
-    const next = nextServiceTime ?? (laterToday != null ? formatHour(laterToday) : null);
+    // Without data the hours of the forecast do not tell when the next one leaves.
+    const next = nextServiceTime ?? (point.state === 'closed' && laterToday != null ? formatHour(laterToday) : null);
     return (
       <div>
         <div className="px-4 py-5 sm:px-5">
           <p className="eyebrow">
             {t('now.title')} · <span className="tabular-nums">{clock}</span>
           </p>
-          <p className="mt-2 font-display text-[40px] font-bold leading-none tracking-tight text-fg-muted">{tl('closed')}</p>
+          <p className="mt-2 font-display text-[40px] font-bold leading-none tracking-tight text-fg-muted">{tl(point.state)}</p>
           {next ? <p className="mt-2 text-sm text-fg-muted">{t('now.nextService', { time: next })}</p> : null}
           {laterToday == null ? (
             <button type="button" onClick={onShowTomorrow} className="mt-3 inline-flex items-center gap-1 text-sm font-semibold underline underline-offset-4">
@@ -85,7 +86,13 @@ export function NowCard({ profile, loading, now, nextServiceTime, coming, onPick
           <CrowdGlyph state={level} size="lg" className="mb-0.5" />
         </div>
         <p className="mt-3 text-[15px] text-fg-muted">
-          {th(level)} · <span className="tabular-nums">{tc('passengersPerHour', { count: fmt.format(Math.round(point.passengers)) })}</span>
+          {th(level)}
+          {point.passengers != null ? (
+            <>
+              {' · '}
+              <span className="tabular-nums">{tc('passengersPerHour', { count: fmt.format(Math.round(point.passengers)) })}</span>
+            </>
+          ) : null}
         </p>
       </div>
 

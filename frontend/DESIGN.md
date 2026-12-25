@@ -52,6 +52,9 @@ kalıyor. Bu yüzden seviye, hattın o günkü en yoğun saatine göre hesaplan�
 
 "Daha sakin saat" önerisi, o hattan hiç sefer kalkmayan saati göstermez; yolcular ve seviye ise olduğu gibi kalır.
 
+"Sefer yok" yalnızca o saatte sefer kalkmadığı biliniyorsa veya hat hizmet saatleri dışındaysa yazar. Sefer varsa ve tahmin yarım
+yolcunun altındaysa seviye "Sakin" olur, yolcu sayısı yazmaz. Tarifesi bilinmeyen hatta (motor her saate bir sefer yazar) "Veri yok" yazar.
+
 Haritadaki çizgi kalınlığı ise mutlak yolcu sayısıdır (tüm ağ için tek ölçek), çünkü harita
 "insanlar şu an nerede?" sorusunu cevaplar.
 
