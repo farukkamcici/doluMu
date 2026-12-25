@@ -6,7 +6,7 @@ import logging
 from ..db import get_db
 from ..models import DailyForecast, TransportLine
 from ..services.metro_service import metro_service
-from ..services.planned_trips import by_planned_trips
+from ..services.planned_trips import by_planned_trips, forecast_line
 from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
@@ -109,7 +109,7 @@ def _is_hour_in_service(hour: int, service_hours: Optional[Dict[str, Optional[in
 
 class HourlyForecastResponse(BaseModel):
     hour: int = Field(..., ge=0, le=23, description="Hour of day (0-23)")
-    predicted_value: Optional[float] = Field(None, ge=0, description="Predicted passenger count (null if out of service)")
+    predicted_value: Optional[float] = Field(None, ge=0, description="Predicted passenger count (null if out of service, or if many trips leave and the forecast is of nobody)")
     occupancy_pct: Optional[int] = Field(None, ge=0, le=100, description="Occupancy percentage (null if out of service or no trip leaves)")
     crowd_level: str = Field(..., description="Crowd level: Low, Medium, High, Very High, Unknown (no trip leaves), or Out of Service")
     max_capacity: int = Field(..., ge=0, description="Capacity of the hour's trips (Metrobüs: of all its codes together)")
@@ -176,6 +176,9 @@ def get_daily_forecast(
                 detail=f"Transport line '{line_name}' not found. Please verify the line name."
             )
         
+        if trips == "planned":
+            forecast_line_name = forecast_line(forecast_line_name)  # most Metrobüs codes: line 34
+
         max_date = datetime.now().date() + timedelta(days=7)
         if target_date > max_date:
             raise HTTPException(

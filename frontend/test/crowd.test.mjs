@@ -73,6 +73,13 @@ test('"no service" needs a known count of none, or an hour outside the service h
   assert.equal(dayWith(4, 1, true).hours[5].state, 'nodata'); // Marmaray: closed until 06:00, first train at 05:58
 });
 
+test('riders the engine calls unknown while many vehicles leave are no data, never a good or a quieter hour', () => {
+  const day = buildDayProfile([hour(16, 300, 8), { ...hour(17, null, 8), crowd_level: 'Low' }, hour(18, 290, 8)]);
+  assert.deepEqual([day.hours[17].state, day.hours[17].passengers], ['nodata', null]);
+  assert.deepEqual(adviseNow(day, 17, ['17:05']), { kind: 'departure', time: '17:05' });
+  assert.equal(findQuieterHour(day, 16), null);
+});
+
 test('unknown departures, and the one an hour the engine invents, are no data', () => {
   assert.equal(dayWith(1, 1).hours[5].state, 'nodata');
   assert.equal(dayWith(null, null).hours[5].state, 'nodata');
