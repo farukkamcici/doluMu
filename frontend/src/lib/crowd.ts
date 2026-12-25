@@ -41,11 +41,21 @@ export interface DayProfile {
   serviceHours: number[];
 }
 
+/** Used when the running time is not known; hardly a line takes longer. */
+const LONGEST_RUN = 240;
+
+/** Whether one of these departures (minutes after midnight) is on its way in an hour. Null: one of last evening could be. */
+function onTheRoad(departures: number[], hour: number, run: number): boolean | null {
+  if (departures.some((at) => at < (hour + 1) * 60 && at + run >= hour * 60)) return true;
+  return hour * 60 < run ? null : false;
+}
+
 /**
- * The day of a line, hour by hour. The one place that decides whether an hour has a level: in an hour in which nothing leaves
- * nobody can ride, so it is "closed", with no riders, whatever the model says. Unknown trips (null) are not none: there the forecast stays.
- * A departure counts for its whole clock hour, also when it has just left: that bus is on the road with those riders.
- * `own`: departures per hour of the direction looked at, if known; the forecast counts both directions together.
+ * The day of a line, hour by hour. The one place that decides whether an hour has a level. It is "closed", without riders, only when
+ * it is known that nothing runs: the engine says so (`runs`, or `in_service` for a rail line), or the timetable of the direction looked
+ * at does, a bus counting until it has arrived. What is unknown or an estimate (a public holiday) leaves the forecast as it is.
+ * `own`: today's departures of that direction, in minutes after midnight, if known; the forecast counts both directions together.
+ * None for the lines of the network board: there 34 stands for the whole Metrobüs.
  */
 export function buildDayProfile(forecast: HourlyForecast[] | undefined, own?: number[] | null): DayProfile {
   const byHour = new Map((forecast ?? []).map((f) => [f.hour, f]));
@@ -60,7 +70,10 @@ export function buildDayProfile(forecast: HourlyForecast[] | undefined, own?: nu
 
   const hours: HourPoint[] = Array.from({ length: 24 }, (_, hour) => {
     const f = byHour.get(hour);
-    const trips = own?.[hour] && f?.trips_per_hour ? f.trips_per_hour : (own?.[hour] ?? f?.trips_per_hour ?? null);
+    const known = f?.runs === null ? null : own;
+    const leaving = known?.filter((at) => Math.floor(at / 60) === hour).length;
+    const trips = leaving === 0 ? 0 : f?.trips_per_hour || leaving || (f?.trips_per_hour ?? null);
+    const empty = f?.runs === false || (!!known && onTheRoad(known, hour, f?.run_minutes ?? LONGEST_RUN) === false);
     const base = {
       hour,
       occupancyPct: f?.occupancy_pct ?? null,
@@ -68,7 +81,7 @@ export function buildDayProfile(forecast: HourlyForecast[] | undefined, own?: nu
       tripsPerHour: trips,
       vehicleCapacity: f?.vehicle_capacity ?? null,
     };
-    if (!inService(f) || trips === 0) {
+    if (!inService(f) || empty) {
       return { ...base, state: f ? 'closed' : 'nodata', ratio: null, passengers: null };
     }
     if (!hasData) return { ...base, state: 'nodata', ratio: null, passengers: null };
@@ -101,6 +114,12 @@ export function forecastAt(profile: DayProfile, time: string, hour: number): Hou
   return point && point.hour > hour && point.passengers != null ? point : null;
 }
 
+/** The next hour of the day in which something leaves, for a card without a timetable. Null when there is none, or it is unknown. */
+export function nextDepartureHour(profile: DayProfile, hour: number): number | null {
+  const next = profile.hours.slice(hour + 1).find((h) => h.tripsPerHour !== 0);
+  return next?.tripsPerHour ? next.hour : null;
+}
+
 /** Quietest in-service hour within the next `window` hours, if meaningfully quieter than now. */
 export function findQuieterHour(
   profile: DayProfile,
@@ -114,7 +133,8 @@ export function findQuieterHour(
   let best: HourPoint | null = null;
   for (let h = fromHour + 1; h <= Math.min(23, fromHour + window); h++) {
     const candidate = profile.hours[h];
-    if (candidate.passengers == null) continue; // also when nothing leaves
+    // Riders without a departure sit in buses that left before: nobody can choose that hour. Unknown (null) stays allowed.
+    if (candidate.passengers == null || candidate.tripsPerHour === 0) continue;
     if (!best || candidate.passengers < best.passengers!) best = candidate;
   }
   if (!best || best.passengers == null) return null;
@@ -126,18 +146,19 @@ export function findQuieterHour(
 
 export type NowAdvice =
   | { kind: 'departure'; time: string }
-  | { kind: 'noMoreToday' | 'departureUnknown' | 'goodTime' | 'noBetterSoon' }
+  | { kind: 'noMoreToday' | 'departureUnknown' | 'none' | 'goodTime' | 'noBetterSoon' }
   | { kind: 'quieter'; quieter: QuieterSuggestion };
 
 /**
  * The one line of advice under "right now". An hour in which nothing leaves is never a good time, however few riders it has:
  * then the next departure counts. Unknown trips (null) are not none.
+ * While the last bus is still on its way the level stays, and without a known next departure there is nothing to say.
  * `coming`: the planned departures still to come; empty when today has no more, null when they are unknown.
  */
 export function adviseNow(profile: DayProfile, hour: number, coming: string[] | null): NowAdvice {
   const point = profile.hours[hour];
-  if (point.state === 'closed') {
-    if (!coming) return { kind: 'departureUnknown' };
+  if (point?.state === 'closed' || point?.tripsPerHour === 0) {
+    if (!coming) return { kind: point.state === 'closed' ? 'departureUnknown' : 'none' };
     return coming.length ? { kind: 'departure', time: coming[0] } : { kind: 'noMoreToday' };
   }
   const quieter = findQuieterHour(profile, hour);

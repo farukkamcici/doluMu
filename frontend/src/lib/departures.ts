@@ -19,13 +19,8 @@ const departures = (minutes: number[]): Departure[] =>
 /** The whole timetable, each minute once. */
 export const wholeDay = ({ times }: DayTimes) => departures(times ?? []);
 
-/** How many leave in each clock hour of today, last night's after midnight included. Null when today's timetable is unknown. */
-export function perHour({ times, late }: DayTimes): number[] | null {
-  if (!times) return null;
-  const hours = Array<number>(24).fill(0);
-  for (const { minutes } of departures([...late, ...times])) if (minutes < 1440) hours[Math.floor(minutes / 60)]++;
-  return hours;
-}
+/** Today's departures in minutes, those left of last night included. Null when today's timetable is unknown. */
+export const allOfToday = ({ times, late }: DayTimes) => times && departures([...late, ...times]).map((d) => d.minutes);
 
 /** What is still to come: the rest of last night, then today. Null when nothing of it is left and today's are unknown: that is not "no more". */
 export function coming({ times, late }: DayTimes, now: number): Departure[] | null {

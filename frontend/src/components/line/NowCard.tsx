@@ -127,9 +127,17 @@ export function NowCard({ profile, loading, now, rail, nextServiceTime, coming, 
           </span>
           <ArrowRight className="h-5 w-5 shrink-0" />
         </button>
-      ) : (
+      ) : advice.kind === 'none' && coming !== undefined ? null : (
         <div className="border-t border-line px-4 py-3 text-sm text-fg-muted sm:px-5">
-          {t(advice.kind === 'goodTime' ? 'now.goodTime' : 'now.noBetterSoon')}
+          {advice.kind === 'departure' ? (
+            t('now.nextDeparture', { time: advice.time })
+          ) : advice.kind === 'noMoreToday' ? (
+            t('schedule.noMoreToday')
+          ) : advice.kind === 'none' ? (
+            <Skeleton className="h-4 w-48" />
+          ) : (
+            t(`now.${advice.kind}`)
+          )}
         </div>
       )}
     </div>

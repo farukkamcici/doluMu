@@ -50,6 +50,7 @@
       "cable": "Funicular and cable car"
     },
     "nextHour": "in 1 h",
+    "nextBetween": "Next {from}–{to}",
     "nearby": "Stations near you",
     "nearbyAction": "Use my location",
     "nearbyDenied": "Location permission was denied.",

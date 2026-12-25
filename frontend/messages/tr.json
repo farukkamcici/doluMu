@@ -50,6 +50,7 @@
       "cable": "Füniküler ve teleferik"
     },
     "nextHour": "1 sa sonra",
+    "nextBetween": "Sıradaki {from}–{to}",
     "nearby": "Yakınındaki istasyonlar",
     "nearbyAction": "Konumumu kullan",
     "nearbyDenied": "Konum izni verilmedi.",

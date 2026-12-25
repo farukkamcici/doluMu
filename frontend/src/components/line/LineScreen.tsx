@@ -17,11 +17,11 @@ import { Link, useRouter } from '@/i18n/routing';
 import { ApiError, type Direction } from '@/lib/api';
 import { buildDayProfile } from '@/lib/crowd';
 import { RAIL_COLORS, isMetroTopologyLine, modeOf } from '@/lib/lines';
-import { lineEntries, lineStations, type NetworkLine, type NetworkStation } from '@/lib/network';
+import { NETWORK_CODES, lineEntries, lineStations, type NetworkLine, type NetworkStation } from '@/lib/network';
 import { useForecast, useLine, useLineStatus } from '@/lib/queries';
 import { routeThroughStops, useBusRoutes } from '@/lib/live/routes';
 import { useBusLine, useLineTimes, useRailRidership } from '@/lib/live/client';
-import { coming, perHour, shownDirections } from '@/lib/departures';
+import { allOfToday, coming, shownDirections } from '@/lib/departures';
 import { addDays, parseClock } from '@/lib/time';
 import { usePrefs } from '@/store/prefs';
 import { useNow } from '@/hooks/useNow';
@@ -104,7 +104,8 @@ export function LineScreen({ code }: { code: string }) {
   const today = direction ? times.data?.[direction] : null;
   const departures = times.isLoading || (busLike && busLive.isLoading) ? undefined : ((today && coming(today, now.minutes)?.map((d) => d.label)) ?? null);
 
-  const leaving = useMemo(() => (today ? perHour(today) : null), [today]);
+  // One direction of 34 says nothing about the whole Metrobüs, which its forecast is for.
+  const leaving = useMemo(() => (today && !NETWORK_CODES.includes(code) ? allOfToday(today) : null), [today, code]);
 
   const date = day === 'today' ? now.date : addDays(now.date, 1);
   // Asked together with the line itself, not after it: one round trip less before the page says anything.

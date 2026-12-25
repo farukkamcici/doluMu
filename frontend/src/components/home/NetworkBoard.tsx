@@ -7,12 +7,13 @@ import { CrowdGlyph } from '@/components/transit/CrowdGlyph';
 import { LineBadge } from '@/components/transit/LineBadge';
 import { LEVEL_TEXT } from '@/components/transit/LevelPill';
 import { useMemo } from 'react';
-import { LEVELS, buildDayProfile, type CrowdLevel, type HourState } from '@/lib/crowd';
+import { LEVELS, buildDayProfile, nextDepartureHour, type CrowdLevel, type HourState } from '@/lib/crowd';
 import { useBoard } from '@/lib/live/client';
 import { useForecast } from '@/lib/queries';
 import { useNow } from '@/hooks/useNow';
 import { useLineDisruptions } from '@/components/live/outages';
 import { useLineDisplayName } from '@/hooks/useLineName';
+import { formatHour } from '@/lib/time';
 import { cn } from '@/lib/utils';
 
 const rank = (s: HourState) => LEVELS.indexOf(s as CrowdLevel);
@@ -37,6 +38,8 @@ export function BoardRow({ code, hour }: BoardRowProps) {
   const state: HourState | null =
     current?.state ?? (forecast.isError ? 'nodata' : !profile ? null : profile.hasData ? (profile.hours[hour]?.state ?? 'nodata') : 'nodata');
 
+  const opens = state === 'closed' && profile ? nextDepartureHour(profile, hour) : null;
+
   let trend = null;
   if (disrupted) {
     trend = (
@@ -57,6 +60,8 @@ export function BoardRow({ code, hour }: BoardRowProps) {
   } else if (state === 'closed' && next && rank(next) >= 0) {
     // Nothing leaves in this hour, but in the next one: its forecast.
     trend = `${t('home.nextHour')}: ${t(`levels.${next}`).toLocaleLowerCase()}`;
+  } else if (opens != null) {
+    trend = t('home.nextBetween', { from: formatHour(opens), to: formatHour((opens + 1) % 24) });
   }
 
   return (

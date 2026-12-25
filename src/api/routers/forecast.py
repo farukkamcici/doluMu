@@ -48,6 +48,9 @@ def _get_service_hours(line_code: str) -> Optional[Dict[str, Optional[int]]]:
                 "has_service": True
             }
         
+        if line_code == 'M1':
+            line_code = 'M1A'  # The forecasts have one M1, the topology its two branches; both end just after midnight.
+
         # Metro / rail: use topology first/last time when available.
         if isinstance(line_code, str) and line_code and line_code[0] in ('M', 'F', 'T'):
             metro_line = metro_service.get_line(line_code)
@@ -114,8 +117,10 @@ class HourlyForecastResponse(BaseModel):
     crowd_level: str = Field(..., description="Crowd level: Low, Medium, High, Very High, Unknown (no trip leaves), or Out of Service")
     max_capacity: int = Field(..., ge=0, description="Capacity of the hour's trips (Metrobüs: of all its codes together)")
     in_service: bool = Field(..., description="Whether the line is in service during this hour")
-    trips_per_hour: Optional[int] = Field(None, ge=0, description="Number of scheduled trips of this line code (G+D combined; null if unknown)")
+    trips_per_hour: Optional[int] = Field(None, ge=0, description="Number of scheduled trips of this line code (G+D combined; null if unknown, also for a 0 that is only estimated or, on 34, hides that other Metrobüs codes run)")
     vehicle_capacity: Optional[int] = Field(None, gt=0, description="Expected per-vehicle capacity")
+    runs: Optional[bool] = Field(None, description="Buses: false only if it is known that none of the line is on its way in this hour; null if unknown")
+    run_minutes: Optional[int] = Field(None, gt=0, description="Buses: planned minutes from the first stop to the last (240 if unknown)")
 
     class Config:
         json_schema_extra = {
