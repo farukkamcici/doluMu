@@ -50,7 +50,7 @@ kalıyor. Bu yüzden seviye, hattın o günkü en yoğun saatine göre hesaplan�
 | Kalabalık | %65–85 | 3 figür |
 | Zirve | ≥ %85 | 4 figür, kırmızı |
 
-"Daha sakin saat" önerisi, o hattan hiç sefer kalkmayan saati göstermez; yolcular ve seviye ise olduğu gibi kalır.
+O hattan (hat sayfasında seçilen yönden) hiç sefer kalkmayan saatte seviye, yolcu sayısı ve renk gösterilmez, "Sefer yok" yazar; kural `lib/crowd.ts` içindeki `buildDayProfile`dadır. Sefer sayısı bilinmiyorsa tahmin olduğu gibi kalır.
 
 Haritadaki çizgi kalınlığı ise mutlak yolcu sayısıdır (tüm ağ için tek ölçek), çünkü harita
 "insanlar şu an nerede?" sorusunu cevaplar.

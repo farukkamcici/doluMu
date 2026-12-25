@@ -1,16 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { adviseNow, buildDayProfile, findQuieterHour } from '../src/lib/crowd.ts';
-import { coming } from '../src/lib/departures.ts';
+import { adviseNow, buildDayProfile, findQuieterHour, forecastAt } from '../src/lib/crowd.ts';
+import { coming, perHour } from '../src/lib/departures.ts';
 
 const hour = (h, riders, trips) => ({ hour: h, predicted_value: riders, occupancy_pct: null, crowd_level: 'Unknown', max_capacity: 0, in_service: true, trips_per_hour: trips, vehicle_capacity: 100 });
 
-test('an hour in which nothing leaves is not recommended, and keeps its riders and its colour', () => {
+test('an hour in which nothing leaves is not recommended', () => {
   const day = (trips) => buildDayProfile([hour(8, 1000, 4), hour(9, 300, trips), hour(10, 600, 4)]);
   assert.equal(findQuieterHour(day(0), 8).hour, 10);
   assert.equal(findQuieterHour(day(1), 8).hour, 9);
   assert.equal(findQuieterHour(day(null), 8).hour, 9); // unknown is not none
-  assert.deepEqual([day(0).hours[9].state, day(0).hours[9].passengers], ['quiet', 300]);
 });
 
 test('a Metrobüs code is advised by its own departures, not by the capacity it shares with the others', () => {
@@ -19,7 +18,7 @@ test('a Metrobüs code is advised by its own departures, not by the capacity it 
   const real = day([17, 0, 0, 0, 0, 0]);
   assert.equal(findQuieterHour(real, 9), null);
   assert.equal(findQuieterHour(real, 11), null);
-  assert.equal(findQuieterHour(day([17, 0, 0, 0, 0, 10]), 11).hour, 14); // invented: if some left at 14:00
+  assert.equal(findQuieterHour(day([17, 0, 0, 0, 0, 10]), 9, 5).hour, 14); // invented: if some left at 14:00
   assert.equal(findQuieterHour(day([17, 240, 240, 248, 241, 254]), 9).hour, 12); // what the pooled count would advise
 });
 
@@ -53,4 +52,39 @@ test('with departures now the advice is what it was', () => {
   assert.equal(adviseNow(day, 8, null).quieter.hour, 11);
   assert.deepEqual(adviseNow(day, 10, null), { kind: 'goodTime' });
   assert.deepEqual(adviseNow(buildDayProfile([hour(8, 1000, 4)]), 8, null), { kind: 'noBetterSoon' });
+});
+
+const shown = ({ state, passengers, ratio }) => [state, passengers, ratio];
+
+test('an hour in which nothing leaves has no level, no riders and no bar; the other hours keep theirs', () => {
+  const day = (trips) => buildDayProfile([hour(8, 1000, trips), hour(9, 700, 3)]);
+  assert.deepEqual(shown(day(0).hours[8]), ['closed', null, null]);
+  assert.deepEqual(day(0).serviceHours, [9]);
+  assert.deepEqual(day(0).hours[9], day(5).hours[9]); // still measured against the busiest hour
+  assert.deepEqual(shown(day(null).hours[8]), ['peak', 1000, 1]); // unknown is not none
+});
+
+test('the hour goes by the direction looked at when its timetable is known', () => {
+  const own = perHour({ times: [485, 485, 600, 1450], late: [10] }); // each minute once; 00:10 of last night, not of the next
+  assert.deepEqual([own[0], own[8], own[10]], [1, 1, 1]);
+  assert.equal(perHour({ times: null, late: [10] }), null);
+  const day = buildDayProfile([hour(8, 1000, 4), hour(9, 700, 3), hour(10, 600, null), hour(11, 500, 0)], own);
+  assert.deepEqual([8, 9, 10, 11].map((h) => day.hours[h].state), ['peak', 'closed', 'normal', 'closed']);
+  assert.equal(day.hours[8].tripsPerHour, 4);
+  assert.equal(buildDayProfile([hour(9, 700, 3)], null).hours[9].state, 'peak');
+});
+
+test('the clock hour decides: 14:59 after the only 14:05 keeps its level, 15:58 before the 16:02 has none', () => {
+  const day = buildDayProfile([hour(14, 1000, 1), hour(15, 900, 0), hour(16, 800, 2)]);
+  assert.equal(day.hours[14].state, 'peak'); // that bus is on the road
+  assert.equal(day.hours[15].state, 'closed');
+  assert.deepEqual(adviseNow(day, 15, next([845, 962], 958)), { kind: 'departure', time: '16:02' });
+  assert.equal(forecastAt(day, '16:02', 15).passengers, 800);
+});
+
+test('a departure after midnight, or in an hour without a forecast, shows none', () => {
+  const day = buildDayProfile([hour(0, 300, 1), hour(16, 1000, 0), hour(23, 100, 0)]);
+  assert.deepEqual(adviseNow(day, 23, next([1450], 1390)), { kind: 'departure', time: '00:10' });
+  assert.equal(forecastAt(day, '00:10', 23), null);
+  assert.equal(forecastAt(day, '18:00', 16), null);
 });

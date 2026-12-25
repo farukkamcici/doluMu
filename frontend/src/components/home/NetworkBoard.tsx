@@ -54,6 +54,9 @@ export function BoardRow({ code, hour }: BoardRowProps) {
         {t('home.nextHour')}: {t(`levels.${next}`).toLocaleLowerCase()}
       </span>
     );
+  } else if (state === 'closed' && next && rank(next) >= 0) {
+    // Nothing leaves in this hour, but in the next one: its forecast.
+    trend = `${t('home.nextHour')}: ${t(`levels.${next}`).toLocaleLowerCase()}`;
   }
 
   return (

@@ -3,8 +3,8 @@ import { useLocale, useTranslations } from 'next-intl';
 import { ArrowRight } from 'lucide-react';
 import { Skeleton } from '@/components/primitives/Skeleton';
 import { CrowdGlyph } from '@/components/transit/CrowdGlyph';
-import { LEVEL_TEXT } from '@/components/transit/LevelPill';
-import { adviseNow, type CrowdLevel, type DayProfile } from '@/lib/crowd';
+import { LEVEL_TEXT, LevelPill } from '@/components/transit/LevelPill';
+import { adviseNow, forecastAt, type CrowdLevel, type DayProfile } from '@/lib/crowd';
 import { formatHour, type IstanbulNow } from '@/lib/time';
 import { cn } from '@/lib/utils';
 
@@ -12,6 +12,8 @@ interface NowCardProps {
   profile: DayProfile | null;
   loading: boolean;
   now: IstanbulNow;
+  /** A rail line has no timetable of its own here: its next train is `nextServiceTime`. */
+  rail: boolean;
   nextServiceTime?: string | null;
   /** Planned departures still to come ("HH:MM"); null when they are unknown, undefined while they load. */
   coming: string[] | null | undefined;
@@ -20,7 +22,7 @@ interface NowCardProps {
 }
 
 /** "Right now" for the line, and a calmer hour soon if there is one. */
-export function NowCard({ profile, loading, now, nextServiceTime, coming, onPickHour, onShowTomorrow }: NowCardProps) {
+export function NowCard({ profile, loading, now, rail, nextServiceTime, coming, onPickHour, onShowTomorrow }: NowCardProps) {
   const t = useTranslations('line');
   const tc = useTranslations('common');
   const tl = useTranslations('levels');
@@ -49,9 +51,12 @@ export function NowCard({ profile, loading, now, nextServiceTime, coming, onPick
   }
 
   const point = profile.hours[now.hour];
+  const advice = adviseNow(profile, now.hour, coming ?? null);
   if (point.passengers == null) {
     const laterToday = profile.serviceHours.find((h) => h > now.hour);
-    const next = nextServiceTime ?? (laterToday != null ? formatHour(laterToday) : null);
+    const planned = !rail && point.tripsPerHour === 0;
+    const next = planned ? null : (nextServiceTime ?? (laterToday != null ? formatHour(laterToday) : null));
+    const then = advice.kind === 'departure' ? forecastAt(profile, advice.time, now.hour) : null;
     return (
       <div>
         <div className="px-4 py-5 sm:px-5">
@@ -60,7 +65,27 @@ export function NowCard({ profile, loading, now, nextServiceTime, coming, onPick
           </p>
           <p className="mt-2 font-display text-[40px] font-bold leading-none tracking-tight text-fg-muted">{tl('closed')}</p>
           {next ? <p className="mt-2 text-sm text-fg-muted">{t('now.nextService', { time: next })}</p> : null}
-          {laterToday == null ? (
+          {planned ? (
+            <div className="mt-3 text-[15px]">
+              {advice.kind === 'departure' ? (
+                t('now.nextDeparture', { time: advice.time })
+              ) : advice.kind === 'noMoreToday' ? (
+                t('schedule.noMoreToday')
+              ) : coming === undefined ? (
+                <Skeleton className="h-4 w-48" />
+              ) : (
+                t('now.departureUnknown')
+              )}
+            </div>
+          ) : null}
+          {then ? (
+            <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-fg-muted">
+              <span className="font-display text-lg font-semibold tabular-nums text-fg">{formatHour(then.hour)}</span>
+              <LevelPill state={then.state} />
+              <span className="tabular-nums">{tc('passengersPerHour', { count: fmt.format(Math.round(then.passengers!)) })}</span>
+            </p>
+          ) : null}
+          {(planned ? advice.kind === 'noMoreToday' : laterToday == null) ? (
             <button type="button" onClick={onShowTomorrow} className="mt-3 inline-flex items-center gap-1 text-sm font-semibold underline underline-offset-4">
               {t('now.tomorrowHint')}
               <ArrowRight className="h-4 w-4" />
@@ -72,7 +97,6 @@ export function NowCard({ profile, loading, now, nextServiceTime, coming, onPick
   }
 
   const level = point.state as CrowdLevel;
-  const advice = adviseNow(profile, now.hour, coming ?? null);
 
   return (
     <div>
@@ -105,15 +129,7 @@ export function NowCard({ profile, loading, now, nextServiceTime, coming, onPick
         </button>
       ) : (
         <div className="border-t border-line px-4 py-3 text-sm text-fg-muted sm:px-5">
-          {advice.kind === 'departure' ? (
-            t('now.nextDeparture', { time: advice.time })
-          ) : advice.kind === 'noMoreToday' ? (
-            t('schedule.noMoreToday')
-          ) : advice.kind === 'departureUnknown' && coming === undefined ? (
-            <Skeleton className="h-4 w-48" />
-          ) : (
-            t(`now.${advice.kind}`)
-          )}
+          {t(advice.kind === 'goodTime' ? 'now.goodTime' : 'now.noBetterSoon')}
         </div>
       )}
     </div>

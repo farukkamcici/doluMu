@@ -21,8 +21,8 @@ import { lineEntries, lineStations, type NetworkLine, type NetworkStation } from
 import { useForecast, useLine, useLineStatus } from '@/lib/queries';
 import { routeThroughStops, useBusRoutes } from '@/lib/live/routes';
 import { useBusLine, useLineTimes, useRailRidership } from '@/lib/live/client';
-import { coming, shownDirections } from '@/lib/departures';
-import { addDays } from '@/lib/time';
+import { coming, perHour, shownDirections } from '@/lib/departures';
+import { addDays, parseClock } from '@/lib/time';
 import { usePrefs } from '@/store/prefs';
 import { useNow } from '@/hooks/useNow';
 import { useLineName } from '@/hooks/useLineName';
@@ -104,6 +104,8 @@ export function LineScreen({ code }: { code: string }) {
   const today = direction ? times.data?.[direction] : null;
   const departures = times.isLoading || (busLike && busLive.isLoading) ? undefined : ((today && coming(today, now.minutes)?.map((d) => d.label)) ?? null);
 
+  const leaving = useMemo(() => (today ? perHour(today) : null), [today]);
+
   const date = day === 'today' ? now.date : addDays(now.date, 1);
   // Asked together with the line itself, not after it: one round trip less before the page says anything.
   const known = dbMissing ? null : code;
@@ -114,10 +116,11 @@ export function LineScreen({ code }: { code: string }) {
   const ridership = useRailRidership(!busLike);
   const network = useNetwork();
   const metroLine = network.metro?.lines.find((l) => l.code === (code === 'M1' ? 'M1A' : code)) ?? null;
+  const firstTrain = metroLine?.firstTime && (parseClock(metroLine.firstTime) ?? 0) > now.minutes ? metroLine.firstTime : null;
   const disruptions = useLineDisruptions(code);
 
-  const profile = useMemo(() => (forecast.data ? buildDayProfile(forecast.data) : null), [forecast.data]);
-  const todayProfile = useMemo(() => (todayForecast.data ? buildDayProfile(todayForecast.data) : null), [todayForecast.data]);
+  const profile = useMemo(() => (forecast.data ? buildDayProfile(forecast.data, day === 'today' ? leaving : null) : null), [forecast.data, day, leaving]);
+  const todayProfile = useMemo(() => (todayForecast.data ? buildDayProfile(todayForecast.data, leaving) : null), [todayForecast.data, leaving]);
 
   const liveDirection = direction ? busLive.data?.directions[direction] : undefined;
 
@@ -273,7 +276,8 @@ export function LineScreen({ code }: { code: string }) {
                   profile={todayProfile}
                   loading={line.isLoading || todayForecast.isLoading}
                   now={now}
-                  nextServiceTime={status.data?.status === 'OUT_OF_SERVICE' ? status.data.next_service_time : null}
+                  nextServiceTime={status.data?.status === 'OUT_OF_SERVICE' ? status.data.next_service_time : firstTrain}
+                  rail={rail}
                   coming={departures}
                   onPickHour={(hour) => {
                     setPickedHour(hour);
