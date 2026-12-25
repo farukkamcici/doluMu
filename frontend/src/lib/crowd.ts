@@ -26,6 +26,7 @@ export interface HourPoint {
   state: HourState;
   /** 0–1, share of the day's busiest hour. Null when out of service or without data. */
   ratio: number | null;
+  /** Null also in an hour with departures and a forecast under half a rider: it has a level, but no number. */
   passengers: number | null;
   occupancyPct: number | null;
   capacity: number | null;
@@ -43,13 +44,25 @@ export interface DayProfile {
 
 export function buildDayProfile(forecast: HourlyForecast[] | undefined): DayProfile {
   const byHour = new Map((forecast ?? []).map((f) => [f.hour, f]));
-  // A zero forecast inside "service hours" means nobody rides then: treat it as no service.
+  // Under half a rider is no number to show; what such an hour says is decided by its departures (`emptyHour`).
   const inService = (f?: HourlyForecast) =>
     !!f && f.in_service && f.crowd_level !== 'Out of Service' && (f.predicted_value ?? 0) >= 0.5;
 
   const peakPassengers = Math.max(0, ...[...byHour.values()].filter(inService).map((f) => f.predicted_value!));
   // The model returns zeros all day for lines it has no history for.
   const hasData = peakPassengers > 0;
+
+  // The engine counts one trip in every hour of the day when it knows no timetable. That is no departure anybody planned.
+  const invented = byHour.size === 24 && [...byHour.values()].every((f) => f.trips_per_hour === 1);
+  /** "No service" only where nothing leaves by a known count, or outside a line's service hours: few riders do not prove it. */
+  const emptyHour = (f?: HourlyForecast): HourState => {
+    if (!f) return 'nodata';
+    const running = f.in_service && f.crowd_level !== 'Out of Service';
+    const trips = invented ? null : f.trips_per_hour;
+    if (trips == null) return running ? 'nodata' : 'closed';
+    if (trips === 0) return 'closed';
+    return running && hasData && f.predicted_value != null ? 'quiet' : 'nodata';
+  };
 
   const hours: HourPoint[] = Array.from({ length: 24 }, (_, hour) => {
     const f = byHour.get(hour);
@@ -61,7 +74,9 @@ export function buildDayProfile(forecast: HourlyForecast[] | undefined): DayProf
       vehicleCapacity: f?.vehicle_capacity ?? null,
     };
     if (!inService(f)) {
-      return { ...base, state: f ? 'closed' : 'nodata', ratio: null, passengers: null };
+      const state = emptyHour(f);
+      // A level without riders: a bar of its own, but never the quieter hour that is advised ("100% calmer").
+      return { ...base, state, ratio: state === 'quiet' ? f!.predicted_value! / peakPassengers : null, passengers: null };
     }
     if (!hasData) return { ...base, state: 'nodata', ratio: null, passengers: null };
     const passengers = Math.max(0, f!.predicted_value ?? 0);
@@ -115,12 +130,12 @@ export type NowAdvice =
 
 /**
  * The one line of advice under "right now". An hour in which nothing leaves is never a good time, however few riders it has:
- * then the next departure counts. Unknown trips (null) are not none.
+ * then the next departure counts, as in an hour without data. Unknown trips (null) are not none.
  * `coming`: the planned departures still to come; empty when today has no more, null when they are unknown.
  */
 export function adviseNow(profile: DayProfile, hour: number, coming: string[] | null): NowAdvice {
   const point = profile.hours[hour];
-  if (point.tripsPerHour === 0) {
+  if (point.tripsPerHour === 0 || point.state === 'nodata') {
     if (!coming) return { kind: 'departureUnknown' };
     return coming.length ? { kind: 'departure', time: coming[0] } : { kind: 'noMoreToday' };
   }

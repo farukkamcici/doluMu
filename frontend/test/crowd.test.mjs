@@ -54,3 +54,28 @@ test('with departures now the advice is what it was', () => {
   assert.deepEqual(adviseNow(day, 10, null), { kind: 'goodTime' });
   assert.deepEqual(adviseNow(buildDayProfile([hour(8, 1000, 4)]), 8, null), { kind: 'noBetterSoon' });
 });
+
+/** A whole day, busy at 08:00, with nobody expected at 05:00; `trips` of the other hours, and of 05:00. */
+const dayWith = (trips, at5, out = false) =>
+  buildDayProfile(Array.from({ length: 24 }, (_, h) => (h !== 5 ? hour(h, h === 8 ? 1000 : 300, trips) : { ...hour(5, out ? null : 0.2, at5), in_service: !out, crowd_level: out ? 'Out of Service' : 'Low' })));
+
+test('an hour with departures and hardly a rider has the lowest level, not "no service"', () => {
+  const day = dayWith(4, 1);
+  assert.deepEqual([day.hours[5].state, day.hours[5].ratio, day.hours[5].passengers], ['quiet', 0.0002, null]);
+  assert.equal(buildDayProfile([hour(5, 0.4, 2), hour(6, 0.6, 2)]).hours[5].state, 'quiet'); // the lowest, whatever its share
+  assert.equal(findQuieterHour(buildDayProfile([hour(21, 100, 4), hour(22, 0.1, 1)]), 21), null); // but no "100% calmer"
+});
+
+test('"no service" needs a known count of none, or an hour outside the service hours', () => {
+  assert.equal(dayWith(4, 0).hours[5].state, 'closed');
+  assert.equal(dayWith(4, 0, true).hours[5].state, 'closed');
+  assert.equal(dayWith(1, 1, true).hours[5].state, 'closed');
+  assert.equal(dayWith(4, 1, true).hours[5].state, 'nodata'); // Marmaray: closed until 06:00, first train at 05:58
+});
+
+test('unknown departures, and the one an hour the engine invents, are no data', () => {
+  assert.equal(dayWith(1, 1).hours[5].state, 'nodata');
+  assert.equal(dayWith(null, null).hours[5].state, 'nodata');
+  assert.deepEqual([dayWith(1, 1).hours[6].state, dayWith(1, 1).hours[6].passengers], ['quiet', 300]); // a level stays
+  assert.deepEqual(adviseNow(dayWith(1, 1), 5, null), { kind: 'departureUnknown' });
+});
