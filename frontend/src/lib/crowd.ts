@@ -41,47 +41,31 @@ export interface DayProfile {
   serviceHours: number[];
 }
 
-/** Used when the running time is not known; hardly a line takes longer. */
-const LONGEST_RUN = 240;
-
-/** Whether one of these departures (minutes after midnight) is on its way in an hour. Null: one of last evening could be. */
-function onTheRoad(departures: number[], hour: number, run: number): boolean | null {
-  if (departures.some((at) => at < (hour + 1) * 60 && at + run >= hour * 60)) return true;
-  return hour * 60 < run ? null : false;
-}
-
 /**
- * The day of a line, hour by hour. The one place that decides whether an hour has a level. It is "closed", without riders, only when
- * it is known that nothing runs: the engine says so (`runs`, or `in_service` for a rail line), or the timetable of the direction looked
- * at does, a bus counting until it has arrived. What is unknown or an estimate (a public holiday) leaves the forecast as it is.
- * `own`: today's departures of that direction, in minutes after midnight, if known; the forecast counts both directions together.
- * None for the lines of the network board: there 34 stands for the whole Metrobüs.
+ * The day of a line, hour by hour. `idle`: the hours in which it is known that no bus is on its way (the app API's `idle`; it alone
+ * decides that). They are "closed", without riders, whatever the forecast says. Null, for all that is not known: the forecast alone.
  */
-export function buildDayProfile(forecast: HourlyForecast[] | undefined, own?: number[] | null): DayProfile {
+export function buildDayProfile(forecast: HourlyForecast[] | undefined, idle?: number[] | null): DayProfile {
   const byHour = new Map((forecast ?? []).map((f) => [f.hour, f]));
   // A zero forecast inside "service hours" means nobody rides then: treat it as no service.
   const inService = (f?: HourlyForecast) =>
     !!f && f.in_service && f.crowd_level !== 'Out of Service' && (f.predicted_value ?? 0) >= 0.5;
 
   const peakPassengers = Math.max(0, ...[...byHour.values()].filter(inService).map((f) => f.predicted_value!));
-  // Measured over all hours, those without a departure too, so that the levels of the others do not move.
+  // Measured over all hours, the idle ones too, so that the levels of the others do not move.
   // The model returns zeros all day for lines it has no history for.
   const hasData = peakPassengers > 0;
 
   const hours: HourPoint[] = Array.from({ length: 24 }, (_, hour) => {
     const f = byHour.get(hour);
-    const known = f?.runs === null ? null : own;
-    const leaving = known?.filter((at) => Math.floor(at / 60) === hour).length;
-    const trips = leaving === 0 ? 0 : f?.trips_per_hour || leaving || (f?.trips_per_hour ?? null);
-    const empty = f?.runs === false || (!!known && onTheRoad(known, hour, f?.run_minutes ?? LONGEST_RUN) === false);
     const base = {
       hour,
       occupancyPct: f?.occupancy_pct ?? null,
       capacity: f?.max_capacity ?? null,
-      tripsPerHour: trips,
+      tripsPerHour: idle?.includes(hour) ? 0 : (f?.trips_per_hour ?? null),
       vehicleCapacity: f?.vehicle_capacity ?? null,
     };
-    if (!inService(f) || empty) {
+    if (!inService(f) || idle?.includes(hour)) {
       return { ...base, state: f ? 'closed' : 'nodata', ratio: null, passengers: null };
     }
     if (!hasData) return { ...base, state: 'nodata', ratio: null, passengers: null };
@@ -105,19 +89,17 @@ interface QuieterSuggestion {
   level: CrowdLevel;
 }
 
-/**
- * The forecast for the hour of the next departure ("HH:MM"), for an hour in which nothing leaves. Null without one, and for a
- * departure after midnight: that is another day's forecast.
- */
+/** The forecast for the hour of the next departure ("HH:MM"). Null without one, and after midnight: that is another day's forecast. */
 export function forecastAt(profile: DayProfile, time: string, hour: number): HourPoint | null {
   const point = profile.hours[Number(time.slice(0, 2))];
   return point && point.hour > hour && point.passengers != null ? point : null;
 }
 
-/** The next hour of the day in which something leaves, for a card without a timetable. Null when there is none, or it is unknown. */
-export function nextDepartureHour(profile: DayProfile, hour: number): number | null {
-  const next = profile.hours.slice(hour + 1).find((h) => h.tripsPerHour !== 0);
-  return next?.tripsPerHour ? next.hour : null;
+/** In an idle hour, the next one in which a bus leaves: the first that is not idle. Null when today has none, or it is unknown. */
+export function nextDepartureHour(idle: number[] | null | undefined, hour: number): number | null {
+  if (!idle?.includes(hour)) return null;
+  for (let h = hour + 1; h < 24; h++) if (!idle.includes(h)) return h;
+  return null;
 }
 
 /** Quietest in-service hour within the next `window` hours, if meaningfully quieter than now. */
@@ -146,19 +128,18 @@ export function findQuieterHour(
 
 export type NowAdvice =
   | { kind: 'departure'; time: string }
-  | { kind: 'noMoreToday' | 'departureUnknown' | 'none' | 'goodTime' | 'noBetterSoon' }
+  | { kind: 'noMoreToday' | 'departureUnknown' | 'goodTime' | 'noBetterSoon' }
   | { kind: 'quieter'; quieter: QuieterSuggestion };
 
 /**
  * The one line of advice under "right now". An hour in which nothing leaves is never a good time, however few riders it has:
  * then the next departure counts. Unknown trips (null) are not none.
- * While the last bus is still on its way the level stays, and without a known next departure there is nothing to say.
  * `coming`: the planned departures still to come; empty when today has no more, null when they are unknown.
  */
 export function adviseNow(profile: DayProfile, hour: number, coming: string[] | null): NowAdvice {
   const point = profile.hours[hour];
-  if (point?.state === 'closed' || point?.tripsPerHour === 0) {
-    if (!coming) return { kind: point.state === 'closed' ? 'departureUnknown' : 'none' };
+  if (point.tripsPerHour === 0) {
+    if (!coming) return { kind: 'departureUnknown' };
     return coming.length ? { kind: 'departure', time: coming[0] } : { kind: 'noMoreToday' };
   }
   const quieter = findQuieterHour(profile, hour);

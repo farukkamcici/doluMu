@@ -5,6 +5,7 @@ import { coming, shownDirections, soon, wholeDay } from '../src/lib/departures.t
 
 const labels = (all) => all.map((d) => d.label);
 // The end of 500T on Wednesday 2026-12-23, and of the night before.
+const unknownNight = { times: [340], late: null }; // the day after a public holiday
 const bus = { times: [340, 350, 1425, 1440, 1460], late: [0, 20] };
 
 test('after midnight the rest of last night comes first, before midnight the coming one', () => {
@@ -37,4 +38,9 @@ test('a retired line has no directions, whatever timetable is still at hand', ()
   assert.deepEqual(shownDirections(['G', 'D'], true, () => 0, day), []);
   assert.deepEqual(shownDirections(['G', 'D'], false, () => 0, day), ['G']);
   assert.deepEqual(shownDirections(['G', 'D'], false, () => 5, day), ['G', 'D']);
+});
+
+test('an unknown last night is not a crash', () => {
+  assert.deepEqual(labels(coming(unknownNight, 60)), ['05:40']);
+  assert.equal(coming({ times: null, late: null }, 60), null);
 });

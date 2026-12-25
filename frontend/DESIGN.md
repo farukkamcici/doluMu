@@ -50,7 +50,7 @@ kalıyor. Bu yüzden seviye, hattın o günkü en yoğun saatine göre hesaplan�
 | Kalabalık | %65–85 | 3 figür |
 | Zirve | ≥ %85 | 4 figür, kırmızı |
 
-O hattın (hat sayfasında seçilen yönün) hiçbir aracının yolda olmadığı biliniyorsa o saatte seviye, yolcu sayısı ve renk gösterilmez, "Sefer yok" yazar; kural `lib/crowd.ts` içindeki `buildDayProfile`dadır. Kalkan otobüs varana kadar yolda sayılır. Bilinmeyen ya da tahmini olan (resmi tatil) tahmini değiştirmez; 34 tüm Metrobüs'ü temsil eder.
+"Daha sakin saat" önerisi, o hattan hiç sefer kalkmayan saati göstermez. "Sefer yok" yazıp seviyeyi ve yolcu sayısını gizlemek yalnızca, yolda otobüs olmadığı kesin bilinen saatlerde olur; buna uygulama API'si karar verir (`/lines/:code/times` içindeki `idle`). Raylı hatlarda, Metrobüs'te, resmi tatilde ve tarife bilinmediğinde tahmin olduğu gibi kalır.
 
 Haritadaki çizgi kalınlığı ise mutlak yolcu sayısıdır (tüm ağ için tek ölçek), çünkü harita
 "insanlar şu an nerede?" sorusunu cevaplar.

@@ -82,6 +82,8 @@ export interface LineTimes extends OfDay {
   /** Null when no timetable is known for that day. */
   G: DayTimes | null;
   D: DayTimes | null;
+  /** The hours of the day in which it is known that no bus is on its way; null: not known. Missing in answers of an older app API. */
+  idle?: Record<'G' | 'D' | 'line', number[] | null>;
 }
 interface StationTimes extends OfDay {
   directions: (DayTimes & { id: number; line: string; towards: string })[];

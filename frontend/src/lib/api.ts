@@ -24,10 +24,6 @@ export interface HourlyForecast {
   in_service: boolean;
   trips_per_hour: number | null;
   vehicle_capacity: number | null;
-  /** False only when it is known that no bus of the line is on its way in this hour; null: unknown. Missing before the end of December 2026. */
-  runs?: boolean | null;
-  /** Planned minutes from the first stop of a bus line to the last. */
-  run_minutes?: number | null;
 }
 
 export interface LineStatus {

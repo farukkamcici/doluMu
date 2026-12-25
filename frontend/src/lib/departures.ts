@@ -2,8 +2,8 @@
 export interface DayTimes {
   /** Trips after the coming midnight included (1440 and more). Null when today's are unknown and only last night's are known. */
   times: number[] | null;
-  /** What yesterday's timetable still has after midnight. */
-  late: number[];
+  /** What yesterday's timetable still has after midnight; null when yesterday's is unknown. */
+  late: number[] | null;
 }
 
 export interface Departure {
@@ -19,12 +19,9 @@ const departures = (minutes: number[]): Departure[] =>
 /** The whole timetable, each minute once. */
 export const wholeDay = ({ times }: DayTimes) => departures(times ?? []);
 
-/** Today's departures in minutes, those left of last night included. Null when today's timetable is unknown. */
-export const allOfToday = ({ times, late }: DayTimes) => times && departures([...late, ...times]).map((d) => d.minutes);
-
 /** What is still to come: the rest of last night, then today. Null when nothing of it is left and today's are unknown: that is not "no more". */
 export function coming({ times, late }: DayTimes, now: number): Departure[] | null {
-  const left = departures([...late, ...(times ?? [])]).filter((d) => d.minutes >= now);
+  const left = departures([...(late ?? []), ...(times ?? [])]).filter((d) => d.minutes >= now);
   return left.length || times ? left : null;
 }
 

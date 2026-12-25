@@ -4,13 +4,9 @@ The forecasts themselves (`daily_forecasts`) keep the calculation they always ha
 changes them: the trips lie in a table of their own, and the two meet when a forecast is read (routers/forecast.py).
 """
 
-import json
 import logging
-import re
 from collections import Counter
 from datetime import date, timedelta
-from functools import lru_cache
-from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from sqlalchemy.dialects import postgresql, sqlite
@@ -19,7 +15,7 @@ from sqlalchemy.orm import Session
 from ..db import SessionLocal
 from ..istanbul import today_istanbul
 from ..models import DailyForecast, PlannedTrips
-from ..state import get_capacity_store, get_feature_store
+from ..state import get_capacity_store
 from .notifier import _app_api
 from .store import crowd_level
 
@@ -30,12 +26,6 @@ METROBUS = ("34", "34A", "34AS", "34B", "34BZ", "34C", "34G", "34T", "34U", "34Z
 # Without the trips of one of these the capacity would be too small, so all codes keep the stored capacity and percent. Each of the
 # eight runs 8 to 53% of all trips in its busiest hour; for 34T and 34U İETT lists no timetable at all (2026-12-24).
 METROBUS_NEEDED = frozenset(METROBUS) - {"34T", "34U"}
-
-ROUTES = Path(__file__).parents[3] / "frontend" / "public" / "data" / "bus_routes"
-# For a line without a route file. Of the 732 lines with one and a timetable, one needs longer (2026-12-25).
-LONGEST_RUN = 240
-# Trips of the day before leave until 05:45 (25G).
-NIGHT_HOURS = 7
 
 
 def _is_day(trips) -> bool:
@@ -94,48 +84,6 @@ def _metrobus(db: Session, day: date) -> Tuple[Dict[str, List[Optional[int]]], L
     return rows, capacity, riders
 
 
-@lru_cache(maxsize=None)
-def run_minutes(line: str) -> int:
-    """Planned minutes from the first stop to the last, of the line's longest route."""
-    try:
-        name = re.sub(r"[^A-Za-z0-9-]", lambda c: f"_{ord(c[0]):x}", line)  # as in frontend/scripts/build-bus-routes.mjs
-        seconds = max(v["durationS"] for v in json.loads((ROUTES / f"{name}.json").read_text())["variants"])
-    except (OSError, ValueError, KeyError, TypeError):
-        seconds = 0
-    return -(-seconds // 60) or LONGEST_RUN
-
-
-def _is_holiday(day: date) -> bool:
-    """A day the calendar does not know counts as one: its trips could be an estimate."""
-    return bool(get_feature_store().get_calendar_features(day.isoformat()).get("is_holiday", 1))
-
-
-def _known_trips(db: Session, line: str, day: date) -> List[Optional[int]]:
-    """The trips of a day, None also where a 0 does not say that nothing leaves.
-
-    On a public holiday the trips are an estimate (the Sunday timetable), and so are those of the night after it. And 34 stands for the
-    whole Metrobüs on the boards and in the riders booked on it, while others of its codes run.
-    """
-    row = db.get(PlannedTrips, (line, day))
-    if not row:
-        return [None] * 24
-    if 0 not in row.trips:
-        return row.trips
-    if line == "34" or _is_holiday(day):
-        return [n or None for n in row.trips]
-    if 0 in row.trips[:NIGHT_HOURS] and _is_holiday(day - timedelta(days=1)):
-        return [n or None for n in row.trips[:NIGHT_HOURS]] + row.trips[NIGHT_HOURS:]
-    return row.trips
-
-
-def _on_the_road(trips: List[Optional[int]], before: List[Optional[int]], run: int) -> List[Optional[bool]]:
-    """By hour, whether a bus of the line is on its way: one that left in it, or earlier and may not have arrived. None: not known."""
-    back = (run + 59) // 60  # one that left at 9:59 and needs 61 minutes is still on its way at 11:00
-    both = before + trips
-    windows = [both[24 + hour - back : 25 + hour] for hour in range(24)]
-    return [True if any(window) else None if None in window else False for window in windows]
-
-
 def by_planned_trips(db: Session, line: str, forecasts: List[DailyForecast], day: date) -> Dict[int, Dict]:
     """By hour, those of the four values that depend on the trips which are known. For what is missing the stored values hold.
 
@@ -146,9 +94,6 @@ def by_planned_trips(db: Session, line: str, forecasts: List[DailyForecast], day
     So each code shows the riders of all of them by the capacity of all of them: one capacity, one percent, or for all the stored ones.
     The trips stay each code's own (None: it has no timetable), because people wait for that code: on a weekday no 34A leaves from
     10:00 to 13:59 while 240 others do, and such an hour must not be advised. So they hold also when the capacity is unknown.
-
-    `runs` is what the screens go by: only where it is False they say that there is no service. A 0 that does not mean that (`_known_trips`)
-    is shown as unknown, but still counts for the capacity.
     """
     if line in METROBUS:
         rows, capacity, riders = _metrobus(db, day)
@@ -174,14 +119,4 @@ def by_planned_trips(db: Session, line: str, forecasts: List[DailyForecast], day
             "occupancy_pct": None if rate is None else min(100, round(rate * 100)),
             "crowd_level": "Unknown" if rate is None else crowd_level(rate),
         }
-
-    run = run_minutes(line)
-    known = _known_trips(db, line, day)
-    runs = _on_the_road(known, _known_trips(db, line, day - timedelta(days=1)), run)
-    for forecast in forecasts:
-        hour = forecast.hour
-        shown = values.setdefault(hour, {})
-        shown.update(runs=runs[hour], run_minutes=run)
-        if trips[hour] == 0 and known[hour] is None:
-            shown["trips_per_hour"] = None
     return values

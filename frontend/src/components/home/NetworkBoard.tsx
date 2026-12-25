@@ -8,11 +8,12 @@ import { LineBadge } from '@/components/transit/LineBadge';
 import { LEVEL_TEXT } from '@/components/transit/LevelPill';
 import { useMemo } from 'react';
 import { LEVELS, buildDayProfile, nextDepartureHour, type CrowdLevel, type HourState } from '@/lib/crowd';
-import { useBoard } from '@/lib/live/client';
+import { useBoard, useLineTimes } from '@/lib/live/client';
 import { useForecast } from '@/lib/queries';
 import { useNow } from '@/hooks/useNow';
 import { useLineDisruptions } from '@/components/live/outages';
 import { useLineDisplayName } from '@/hooks/useLineName';
+import { modeOf } from '@/lib/lines';
 import { formatHour } from '@/lib/time';
 import { cn } from '@/lib/utils';
 
@@ -32,13 +33,15 @@ export function BoardRow({ code, hour }: BoardRowProps) {
   const board = useBoard();
   const current = board.data?.date === now.date && board.data.hour === hour ? board.data.lines[code] : undefined;
   const forecast = useForecast(board.isLoading || current ? null : code, now.date);
-  const profile = useMemo(() => (forecast.data ? buildDayProfile(forecast.data) : undefined), [forecast.data]);
+  const times = useLineTimes(code, now.date, modeOf(code) === 'bus');
+  const idle = times.data?.idle?.line;
+  const profile = useMemo(() => (forecast.data && !times.isLoading ? buildDayProfile(forecast.data, idle) : undefined), [forecast.data, times.isLoading, idle]);
   const disrupted = useLineDisruptions(code).length > 0;
-  const next = current ? (current.next ?? current.state) : profile?.hours[(hour + 1) % 24].state;
+  const next = current ? (current.next ?? current.state) : profile?.hours[hour + 1]?.state; // none at 23:00: today's 00:00 is long gone
   const state: HourState | null =
     current?.state ?? (forecast.isError ? 'nodata' : !profile ? null : profile.hasData ? (profile.hours[hour]?.state ?? 'nodata') : 'nodata');
 
-  const opens = state === 'closed' && profile ? nextDepartureHour(profile, hour) : null;
+  const opens = nextDepartureHour(idle, hour);
 
   let trend = null;
   if (disrupted) {
@@ -58,9 +61,8 @@ export function BoardRow({ code, hour }: BoardRowProps) {
       </span>
     );
   } else if (state === 'closed' && next && rank(next) >= 0) {
-    // Nothing leaves in this hour, but in the next one: its forecast.
-    trend = `${t('home.nextHour')}: ${t(`levels.${next}`).toLocaleLowerCase()}`;
-  } else if (opens != null) {
+    trend = opens == null ? null : `${t('home.nextHour')}: ${t(`levels.${next}`).toLocaleLowerCase()}`;
+  } else if (state === 'closed' && opens != null) {
     trend = t('home.nextBetween', { from: formatHour(opens), to: formatHour((opens + 1) % 24) });
   }
 

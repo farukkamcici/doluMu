@@ -43,12 +43,6 @@ export function addDays(date: string, days: number): string {
 
 export const formatHour = (hour: number) => `${String(hour).padStart(2, '0')}:00`;
 
-/** "HH:MM" → minutes since midnight, or null if malformed. */
-export function parseClock(value: string): number | null {
-  const match = /^(\d{1,2}):(\d{2})/.exec(value.trim());
-  return match ? Number(match[1]) * 60 + Number(match[2]) : null;
-}
-
 export function formatDuration(minutes: number, labels: { min: string; hour: string }): string {
   if (minutes < 60) return `${minutes} ${labels.min}`;
   const h = Math.floor(minutes / 60);

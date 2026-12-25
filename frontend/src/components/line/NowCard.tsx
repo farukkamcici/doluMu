@@ -12,8 +12,6 @@ interface NowCardProps {
   profile: DayProfile | null;
   loading: boolean;
   now: IstanbulNow;
-  /** A rail line has no timetable of its own here: its next train is `nextServiceTime`. */
-  rail: boolean;
   nextServiceTime?: string | null;
   /** Planned departures still to come ("HH:MM"); null when they are unknown, undefined while they load. */
   coming: string[] | null | undefined;
@@ -22,7 +20,7 @@ interface NowCardProps {
 }
 
 /** "Right now" for the line, and a calmer hour soon if there is one. */
-export function NowCard({ profile, loading, now, rail, nextServiceTime, coming, onPickHour, onShowTomorrow }: NowCardProps) {
+export function NowCard({ profile, loading, now, nextServiceTime, coming, onPickHour, onShowTomorrow }: NowCardProps) {
   const t = useTranslations('line');
   const tc = useTranslations('common');
   const tl = useTranslations('levels');
@@ -54,9 +52,9 @@ export function NowCard({ profile, loading, now, rail, nextServiceTime, coming, 
   const advice = adviseNow(profile, now.hour, coming ?? null);
   if (point.passengers == null) {
     const laterToday = profile.serviceHours.find((h) => h > now.hour);
-    const planned = !rail && point.tripsPerHour === 0;
-    const next = planned ? null : (nextServiceTime ?? (laterToday != null ? formatHour(laterToday) : null));
-    const then = advice.kind === 'departure' ? forecastAt(profile, advice.time, now.hour) : null;
+    const departure = advice.kind === 'departure' ? advice.time : null;
+    const then = departure ? forecastAt(profile, departure, now.hour) : null;
+    const next = nextServiceTime ?? (laterToday != null ? formatHour(laterToday) : null);
     return (
       <div>
         <div className="px-4 py-5 sm:px-5">
@@ -64,19 +62,10 @@ export function NowCard({ profile, loading, now, rail, nextServiceTime, coming, 
             {t('now.title')} · <span className="tabular-nums">{clock}</span>
           </p>
           <p className="mt-2 font-display text-[40px] font-bold leading-none tracking-tight text-fg-muted">{tl('closed')}</p>
-          {next ? <p className="mt-2 text-sm text-fg-muted">{t('now.nextService', { time: next })}</p> : null}
-          {planned ? (
-            <div className="mt-3 text-[15px]">
-              {advice.kind === 'departure' ? (
-                t('now.nextDeparture', { time: advice.time })
-              ) : advice.kind === 'noMoreToday' ? (
-                t('schedule.noMoreToday')
-              ) : coming === undefined ? (
-                <Skeleton className="h-4 w-48" />
-              ) : (
-                t('now.departureUnknown')
-              )}
-            </div>
+          {departure ? (
+            <p className="mt-3 text-[15px]">{t('now.nextDeparture', { time: departure })}</p>
+          ) : next ? (
+            <p className="mt-2 text-sm text-fg-muted">{t('now.nextService', { time: next })}</p>
           ) : null}
           {then ? (
             <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-fg-muted">
@@ -85,7 +74,7 @@ export function NowCard({ profile, loading, now, rail, nextServiceTime, coming, 
               <span className="tabular-nums">{tc('passengersPerHour', { count: fmt.format(Math.round(then.passengers!)) })}</span>
             </p>
           ) : null}
-          {(planned ? advice.kind === 'noMoreToday' : laterToday == null) ? (
+          {laterToday == null && !departure ? (
             <button type="button" onClick={onShowTomorrow} className="mt-3 inline-flex items-center gap-1 text-sm font-semibold underline underline-offset-4">
               {t('now.tomorrowHint')}
               <ArrowRight className="h-4 w-4" />
@@ -127,13 +116,13 @@ export function NowCard({ profile, loading, now, rail, nextServiceTime, coming, 
           </span>
           <ArrowRight className="h-5 w-5 shrink-0" />
         </button>
-      ) : advice.kind === 'none' && coming !== undefined ? null : (
+      ) : (
         <div className="border-t border-line px-4 py-3 text-sm text-fg-muted sm:px-5">
           {advice.kind === 'departure' ? (
             t('now.nextDeparture', { time: advice.time })
           ) : advice.kind === 'noMoreToday' ? (
             t('schedule.noMoreToday')
-          ) : advice.kind === 'none' ? (
+          ) : advice.kind === 'departureUnknown' && coming === undefined ? (
             <Skeleton className="h-4 w-48" />
           ) : (
             t(`now.${advice.kind}`)
