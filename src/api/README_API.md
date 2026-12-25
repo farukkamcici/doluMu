@@ -388,6 +388,7 @@ for the forecasts with the last rows of `metro_schedules`, and for the rerun of 
 
 **Additional Capacity Fields (when available)**:
 - `trips_per_hour`: Trips per hour the capacity was calculated with (ferries, and buses without a known timetable: 1). A Metrobüs code shows its own trips, `null` if it has no timetable; its capacity is that of all codes, or the stored one while the trips of a needed code are unknown.
+- `predicted_value`: `null` also when at least five trips leave in the hour and the forecast is under half a rider: a gap in the data, not a quiet hour. The Metrobüs codes other than 34 and 34A show the forecast of line 34, and 0 in an hour in which the code itself has no trip.
 - `vehicle_capacity`: Per-departure vehicle capacity used to compute `max_capacity`.
 
 
@@ -1096,7 +1097,8 @@ Capacity is treated as a first-class signal to make crowding forecasts explainab
 This data is stored with forecasts (`daily_forecasts`) so the UI can show both occupancy and the assumptions behind it.
 
 **What people see for buses** counts İETT's real timetables since December 2026 (`services/planned_trips.py`): when a forecast is read,
-`trips_per_hour`, `max_capacity`, `occupancy_pct` and `crowd_level` are calculated from the trips in `planned_trips`. The passenger forecast is the same.
+`trips_per_hour`, `max_capacity`, `occupancy_pct` and `crowd_level` are calculated from the trips in `planned_trips`. The passenger forecast is the same,
+except for the Metrobüs codes that show line 34's and for hours with many trips and a forecast of nobody (`predicted_value` above).
 
 - A day has the timetable of its kind (weekday, Saturday, Sunday); a trip after midnight belongs to the day before and counts in the hour it leaves.
 - The Metrobüs counts as one line: its riders are booked on 34 and 34A, whichever of the ten codes they ride. So every 34 code has the same `max_capacity` and `occupancy_pct`: the riders of all of them by the trips of all of them. `trips_per_hour` is the code's own, and an hour in which the code itself has none is never advised as the quieter one. If the trips of one of the eight codes with a timetable are unknown, all codes keep the stored capacity, occupancy and level for that hour, but still show their own trips where these are known.

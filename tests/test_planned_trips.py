@@ -156,6 +156,40 @@ class PlannedTripsTests(TestCase):
         self.assertEqual((rows[3]["max_capacity"], rows[4]["max_capacity"]), (before, before + 600))
         self.assertEqual([row["trips_per_hour"] for row in self.shown("34T")[3:5]], [None, 6])
 
+    def riders(self, line, values):
+        """The forecast of `line`, by hour."""
+        with self.session() as db:
+            for hour, value in enumerate(values):
+                db.query(DailyForecast).filter_by(line_name=line, date=TODAY, hour=hour).update({"predicted_value": value})
+            db.commit()
+
+    def test_a_metrobus_code_whose_riders_are_counted_under_34_shows_the_forecast_of_34(self):
+        rush = [1000.0 * (hour + 1) for hour in range(24)]
+        self.riders("34", rush)
+        self.riders("34T", [0.0] * 24)
+        self.metrobus()
+        self.plan("34T", trips=[114] * 23 + [0])
+        shown = self.shown("34T")
+        self.assertEqual([row["predicted_value"] for row in shown], rush[:23] + [0.0])  # nobody rides where it has no trip
+        self.assertEqual([self.values(row)[1:] for row in shown], [self.values(row)[1:] for row in self.shown("34")])
+        self.assertEqual({row["predicted_value"] for row in self.shown("34A")}, {RIDERS})  # counted under its own name
+        self.assertEqual({row["predicted_value"] for row in self.shown("34T", trips="stored")}, {0.0})
+
+    def test_it_does_so_without_any_timetable(self):
+        self.riders("34", [9000.0] * 24)
+        self.riders("34T", [0.0] * 24)
+        self.assertEqual({row["predicted_value"] for row in self.shown("34T")}, {9000.0})
+
+    def test_many_trips_and_a_forecast_of_nobody_are_unknown_riders(self):
+        many = planned_trips.MANY_TRIPS
+        self.riders("500T", [0.0, 0.4, 0.5, 0.0, 0.0, 0.0])
+        self.plan(trips=[many, many, many, many - 1, 0, None] + [many] * 18)
+        self.assertEqual([row["predicted_value"] for row in self.shown()], [None, None, 0.5, 0.0, 0.0, 0.0] + [RIDERS] * 18)
+        with self.session() as db:  # also when the capacity of a vehicle is missing
+            db.query(DailyForecast).update({"vehicle_capacity": None})
+            db.commit()
+        self.assertEqual([row["predicted_value"] for row in self.shown()][:4], [None, None, 0.5, 0.0])
+
     def test_an_hour_without_a_trip_has_no_occupancy_and_breaks_nothing(self):
         self.plan()
         self.assertEqual(self.values(self.shown()[1]), (0, 0, None, "Unknown"))

@@ -26,6 +26,13 @@ METROBUS = ("34", "34A", "34AS", "34B", "34BZ", "34C", "34G", "34T", "34U", "34Z
 # Without the trips of one of these the capacity would be too small, so all codes keep the stored capacity and percent. Each of the
 # eight runs 8 to 53% of all trips in its busiest hour; for 34T and 34U İETT lists no timetable at all (2026-12-24).
 METROBUS_NEEDED = frozenset(METROBUS) - {"34T", "34U"}
+# The riders of the whole Metrobüs are booked on these two, so the forecast of another code is of nobody or of a few strays:
+# 34G has 1,634 trips on a weekday and 290 riders. Such a code shows the forecast of line 34.
+METROBUS_COUNTED = frozenset({"34", "34A"})
+# From this many trips in an hour a forecast of nobody is a gap in the data, not an empty bus. On 25 and 26 December 2026 the forecast
+# was under half a rider in 8% of the hours of all other bus lines with one trip, 3% with two, 2% with three, 1% with four, and in
+# 9 of 6,000 with five or more. Island and village lines with a few trips are really that quiet and stay below it.
+MANY_TRIPS = 5
 
 
 def _is_day(trips) -> bool:
@@ -84,8 +91,17 @@ def _metrobus(db: Session, day: date) -> Tuple[Dict[str, List[Optional[int]]], L
     return rows, capacity, riders
 
 
+def forecast_line(line: str) -> str:
+    """The line under whose name the riders of `line` are counted."""
+    return "34" if line in METROBUS and line not in METROBUS_COUNTED else line
+
+
 def by_planned_trips(db: Session, line: str, forecasts: List[DailyForecast], day: date) -> Dict[int, Dict]:
-    """By hour, those of the four values that depend on the trips which are known. For what is missing the stored values hold.
+    """By hour, those of the values that depend on the trips which are known. For what is missing the stored values hold.
+    `forecasts` are those of `forecast_line(line)`.
+
+    The riders are the forecast's, with two exceptions. Where many trips leave and the forecast is of nobody, they are unknown
+    (None): people would read "quiet". Where a code that shows the riders of line 34 has no trip itself, it has none.
 
     In an hour in which nothing leaves there is no capacity to measure against, so the occupancy is unknown, not full.
 
@@ -107,9 +123,14 @@ def by_planned_trips(db: Session, line: str, forecasts: List[DailyForecast], day
     values = {}
     for forecast in forecasts:
         hour, planned = forecast.hour, trips[forecast.hour]
+        shown = {}
+        if planned == 0 and forecast_line(line) != line:
+            shown = {"predicted_value": 0.0}
+        elif planned is not None and planned >= MANY_TRIPS and (forecast.predicted_value or 0) < 0.5:
+            shown = {"predicted_value": None}
         if not forecast.vehicle_capacity or (capacity[hour] if capacity else planned) is None:
             if planned is not None:
-                values[hour] = {"trips_per_hour": planned}
+                values[hour] = {"trips_per_hour": planned, **shown}
             continue
         seats = capacity[hour] if capacity else planned * forecast.vehicle_capacity
         rate = riders[hour] / seats if seats else None
@@ -118,5 +139,6 @@ def by_planned_trips(db: Session, line: str, forecasts: List[DailyForecast], day
             "max_capacity": seats,
             "occupancy_pct": None if rate is None else min(100, round(rate * 100)),
             "crowd_level": "Unknown" if rate is None else crowd_level(rate),
+            **shown,
         }
     return values
